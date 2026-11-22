@@ -1,5 +1,6 @@
 """Autenticazione Utenti"""
 
+import unicodedata
 from io import StringIO, BytesIO
 from functools import wraps
 from datetime import datetime, date, timedelta
@@ -34,6 +35,17 @@ from delek.model.checks import (
 from delek.controller.db import get_db, atomic, column_names_placeholders
 from delek.controller.posta import invia_email
 from delek.controller.tempo import adesso
+
+
+def _normalizza_password(password):
+    """Normalizza a NFC prima di hashare/verificare: senza, la stessa
+    password digitata su tastiere/dispositivi diversi (es. cambio da
+    Android a iPhone) può produrre byte diversi per caratteri accentati
+    (NFC vs NFD, visivamente identici ma non byte-per-byte), facendo
+    fallire il login pur essendo la password corretta. Va applicata sia
+    alla creazione/reset sia alla verifica, sempre con la stessa forma."""
+    return unicodedata.normalize('NFC', password)
+
 
 bp = Blueprint('auth', __name__, url_prefix='/auth')
 
@@ -250,7 +262,9 @@ def register():
                     """,
                     (
                         request.form['username'],
-                        generate_password_hash(request.form['password']),
+                        generate_password_hash(
+                            _normalizza_password(request.form['password'])
+                        ),
                         request.form['email'],
                         request.form['nome'],
                         request.form['cognome'],
@@ -430,7 +444,7 @@ def login():
         user = get_utente_by_username(request.form['username'])
 
         if user is None or not check_password_hash(
-            user['password'], request.form['password']
+            user['password'], _normalizza_password(request.form['password'])
         ):
             flash('Username o password errati', 'warning')
         elif not is_tesserato(user['id']) and not is_produttore(user['id']):
@@ -529,7 +543,13 @@ def _update_user(inputs: dict, id_utente):
 
     if inputs.get('password'):  # se voglio cambiare password
         error = check_inputs_utente(inputs)
-        inputs.update({'password': generate_password_hash(inputs.get('password'))})
+        inputs.update(
+            {
+                'password': generate_password_hash(
+                    _normalizza_password(inputs.get('password'))
+                )
+            }
+        )
     else:
         inputs.pop('password')
         error = check_inputs_utente(inputs)
@@ -749,9 +769,9 @@ def reset_password():
 
     token_encoded = request.args.get('token')
     if request.method == 'POST':
-        new_password = request.form['password']
+        new_password = _normalizza_password(request.form['password'])
 
-        if new_password == request.form['password-check']:
+        if new_password == _normalizza_password(request.form['password-check']):
             try:
                 token = jwt.decode(
                     token_encoded,
