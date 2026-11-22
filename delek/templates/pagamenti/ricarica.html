@@ -2,19 +2,62 @@
 
 {% block header %}
   <h1>{% block title %}Ricarica Conto{% endblock %}</h1>
+  {% if commissioni_a_carico_socio %}
+  <script>
+  // Stessa formula di pagamenti.calcola_commissione(): tassi da
+  // config/associazione.yaml (regole.commissione_gateway), unica fonte.
+  var COMMISSIONI = {{ commissioni_tassi | tojson }};
+  var NOMI_GATEWAY = {stripe: 'Con carta', satispay: 'Con Satispay'};
+
+  function commissione(provider, importo) {
+    var t = COMMISSIONI[provider];
+    if (!t || importo <= (t.soglia_gratuita || 0)) return 0;
+    return Math.round((importo * (t.percentuale || 0) / 100 + (t.fissa || 0)) * 100) / 100;
+  }
+
+  function aggiornaAnteprimaCommissione() {
+    var importo = parseFloat(document.getElementById('importo').value);
+    document.querySelectorAll('[data-anteprima]').forEach(function (el) {
+      var provider = el.getAttribute('data-anteprima');
+      if (isNaN(importo) || importo <= 0) { el.textContent = ''; return; }
+      var c = commissione(provider, importo);
+      el.textContent = c > 0
+        ? NOMI_GATEWAY[provider] + ' riceverai ' + (importo - c).toFixed(2) +
+          ' € di credito (' + c.toFixed(2) + ' € trattenuti come commissione).'
+        : NOMI_GATEWAY[provider] + ' riceverai l\'intero importo, nessuna' +
+          ' commissione trattenuta.';
+    });
+  }
+  </script>
+  {% endif %}
 {% endblock %}
 
 {% block content %}
 <p>Ricarica il tuo conto con il metodo di pagamento che preferisci.
-L'importo sarà disponibile non appena il pagamento viene confermato.</p>
+L'importo sarà disponibile non appena il pagamento viene confermato.
+{% if commissioni_a_carico_socio %}
+Il credito accreditato è al netto della commissione trattenuta dal gestore
+del pagamento (vedi <a href="{{ url_for('regolamento') }}">Regolamento</a>,
+Art. 7): il bonifico sul conto dell'associazione non prevede invece alcuna
+trattenuta.
+{% endif %}</p>
 
 <form action="{{ url_for('pagamenti.ricarica') }}" method="post">{{ csrf_field() }}
   <div class="field">
     <label for="importo">Importo in Euro</label>
     <input type="number" step="0.01" min="1" max="2000" placeholder="20"
            name="importo" id="importo"
+           {% if commissioni_a_carico_socio %}oninput="aggiornaAnteprimaCommissione()"{% endif %}
            value="{{ request.form.importo }}" required/>
   </div>
+  {% if commissioni_a_carico_socio %}
+  <div class="field">
+    <small data-anteprima="stripe"></small><br>
+    {% if config.SATISPAY_ABILITATO %}
+    <small data-anteprima="satispay"></small>
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="field">
     <button class="button button-warning button-border" type="submit"
             formaction="{{ url_for('pagamenti.ricarica') }}">Utilizza carta di credito</button>
@@ -24,4 +67,9 @@ L'importo sarà disponibile non appena il pagamento viene confermato.</p>
     {% endif %}
   </div>
 </form>
+{% if commissioni_a_carico_socio %}
+<script>
+  if (document.getElementById('importo').value) aggiornaAnteprimaCommissione();
+</script>
+{% endif %}
 {% endblock %}

@@ -133,13 +133,3 @@ Elenco di quanto già sistemato e di quanto resta da valutare.
   `associazione.yaml` (es. `regole.soglia_credito_basso`, accanto a
   `quota_associativa_annuale`), non un valore fisso nel codice: ogni GAS
   tenant ha ordini di grandezza di spesa diversi.
-
-- **Far coprire al socio la commissione Stripe sulla ricarica**, invece di
-  farla assorbire all'associazione (~1,5% + 0,25€ per carte europee, varia
-  per account/paese). Stripe non ha un surcharge automatico per Checkout in
-  un setup non-Connect: va calcolato l'importo da addebitare via carta
-  (`importo_da_addebitare = (importo_richiesto + fissa) / (1 - percentuale)`)
-  e accreditare in `movimenti` solo `importo_richiesto`, mostrando la
-  commissione in `ricarica.html` prima della conferma. Se reso opzionale
-  per tenant, anche questo andrebbe in `regole:` di `associazione.yaml`
-  (percentuale/fissa possono differire per account Stripe).

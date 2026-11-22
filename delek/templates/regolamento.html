@@ -66,6 +66,15 @@ ricaricabile, gestito tramite il sito, sul quale vengono addebitati gli
 importi degli acquisti effettuati. Non è possibile effettuare acquisti per
 importi superiori al credito residuo disponibile.
 </p>
+{% if associazione.regole.commissione_gateway and associazione.regole.commissione_gateway.a_carico_socio %}
+<p>
+Il borsellino si ricarica con un bonifico sul conto corrente
+dell'associazione oppure, dove attivi, con carta o altri gestori di
+pagamento online. Nelle ricariche tramite gestore online il credito viene
+accreditato al netto della commissione trattenuta dal gestore stesso;
+il bonifico non prevede alcuna trattenuta.
+</p>
+{% endif %}
 
 <h2>Art. 8 — Rinnovo annuale dell'adesione</h2>
 <p>[Da definire: scadenza e modalità di rinnovo della quota associativa.]</p>

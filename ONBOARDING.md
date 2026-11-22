@@ -43,8 +43,11 @@ in `DEV.md`):
 - Vuole abilitare le ricariche con carta (Stripe)? Serve un account Stripe
   del cliente (o gestito per suo conto)
 - Vuole abilitare anche Satispay?
-- Chi si fa carico dell'eventuale commissione del gateway (vedi TODO.md,
-  ancora da implementare)
+- Chi si fa carico della commissione del gateway: l'associazione (default,
+  il socio riceve l'intero importo versato) o il socio (credito accreditato
+  al netto) → `regole.commissione_gateway` in `associazione.yaml`, con i
+  tassi del contratto Stripe/Satispay del cliente. Se a carico del socio va
+  dichiarato nel regolamento (Art. 7)
 
 ## 2. File da modificare per una nuova istanza
 

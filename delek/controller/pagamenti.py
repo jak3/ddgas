@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from flask import (
     Blueprint,
     abort,
+    current_app,
     flash,
     g,
     redirect,
@@ -40,6 +41,54 @@ bp = Blueprint('pagamenti', __name__, url_prefix='/pagamenti')
 
 IMPORTO_MINIMO = 1
 IMPORTO_MASSIMO = 2000
+
+
+def _config_commissione():
+    """regole.commissione_gateway di config/associazione.yaml ({} se assente)"""
+    return (
+        current_app.config['ASSOCIAZIONE'].get('regole', {}).get('commissione_gateway')
+        or {}
+    )
+
+
+def calcola_commissione(provider, importo):
+    """Commissione da trattenere sul credito di una ricarica di `importo`
+    euro fatta con `provider`. 0 se l'associazione ha scelto di assorbirla
+    (regole.commissione_gateway.a_carico_socio: false, il default), o se il
+    provider non ha tassi configurati (es. il bonifico, che non ha
+    commissioni).
+
+    Non è un surcharge: Stripe/Satispay addebitano sempre e solo l'importo
+    pieno richiesto (maggiorare l'addebito sulla carta non sarebbe
+    consentito per le carte consumer, art. 62 PSD2 / D.Lgs. 218/2017). Qui
+    si sceglie solo quanto credito interno corrisponde a una ricarica,
+    questione contrattuale associazione-socio da dichiarare nel regolamento.
+
+    Va tenuta simmetrica tra accredito e storno: annulla_pagamento() non la
+    ricalcola, rilegge quanto fu effettivamente accreditato, così resta
+    corretta anche se i tassi configurati cambiano nel frattempo."""
+    config = _config_commissione()
+    if not config.get('a_carico_socio'):
+        return 0.0
+    tassi = (config.get('tassi') or {}).get(provider)
+    if not tassi or importo <= (tassi.get('soglia_gratuita') or 0):
+        return 0.0
+    return round(
+        importo * (tassi.get('percentuale') or 0) / 100 + (tassi.get('fissa') or 0),
+        2,
+    )
+
+
+@bp.context_processor
+def inject_commissioni():
+    """Espone la configurazione delle commissioni ai template del
+    blueprint: ricarica.html la usa per un'anteprima live del credito netto,
+    senza duplicare i tassi."""
+    config = _config_commissione()
+    return {
+        'commissioni_a_carico_socio': bool(config.get('a_carico_socio')),
+        'commissioni_tassi': config.get('tassi') or {},
+    }
 
 
 def registra_pagamento_creato(provider, provider_ref, id_utente, importo):
@@ -78,12 +127,18 @@ def conferma_pagamento(provider, provider_ref):
         if not pagamento or pagamento['stato'] == 'completato':
             return False
 
+        importo_versato = float(pagamento['importo'])
+        commissione = calcola_commissione(provider, importo_versato)
+        descrizione = '[Ricarica {0}] Versamento automatico'.format(provider)
+        if commissione:
+            descrizione += ' (netto commissione {0:.2f}€)'.format(commissione)
+
         id_movimento = insert_movimento(
             {
                 'tipologia': 1,  # versamento
                 'per_id_utente': pagamento['id_utente'],
-                'descrizione': '[Ricarica {0}] Versamento automatico'.format(provider),
-                'importo': float(pagamento['importo']),
+                'descrizione': descrizione,
+                'importo': importo_versato - commissione,
             }
         )
         dbi.execute(
@@ -124,6 +179,15 @@ def annulla_pagamento(provider, provider_ref, motivo):
 
         if pagamento['stato'] == 'completato':
             nuovo_stato = 'rimborsato'
+            # Rilegge quanto fu effettivamente accreditato (al netto della
+            # commissione eventualmente trattenuta all'epoca) invece di
+            # ricalcolarlo: resta corretto anche se la configurazione delle
+            # commissioni cambia tra l'accredito e questo storno.
+            dbi.execute(
+                'SELECT importo FROM movimenti WHERE id = %s',
+                (pagamento['id_movimento'],),
+            )
+            importo_accreditato = float(dbi.fetchone()['importo'])
             insert_movimento(
                 {
                     'tipologia': 5,  # rettifica
@@ -131,7 +195,7 @@ def annulla_pagamento(provider, provider_ref, motivo):
                     'descrizione': '[Ricarica {0}] Storno per {1}'.format(
                         provider, motivo
                     ),
-                    'importo': -float(pagamento['importo']),
+                    'importo': -importo_accreditato,
                 }
             )
         else:

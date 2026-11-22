@@ -39,6 +39,11 @@ Tre vie, a seconda di cosa è stato attivato per l'istanza:
    automaticamente a pagamento confermato.
 2. **Satispay** — stesso principio, se il gruppo ha attivato anche
    questo metodo.
+
+   La commissione trattenuta da Stripe/Satispay può essere assorbita
+   dal gruppo (il socio riceve l'intero importo) oppure, se il gruppo lo
+   sceglie in configurazione, trattenuta dal credito: in quel caso la
+   pagina di ricarica mostra in anteprima il credito netto prima di pagare.
 3. **Bonifico** — sempre disponibile. Il socio fa un bonifico verso
    l'IBAN del gruppo e, sul sito, dichiara l'importo versato prima o dopo
    averlo fatto: quando lo staff carica l'estratto conto, il sito

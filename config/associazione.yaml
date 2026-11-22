@@ -58,3 +58,23 @@ regole:
   # email a ciascun iscritto. Lasciare null per disattivare: non tutti i
   # GAS hanno una mailing list o vogliono questo tipo di avviso.
   mailing_list_apertura_ordini: null
+  # Commissioni trattenute dai gateway di pagamento online (Stripe,
+  # Satispay) sulle ricariche del borsellino. Con a_carico_socio: false
+  # (default) la commissione la assorbe l'associazione e il socio riceve
+  # come credito l'intero importo versato. Con true il credito è accreditato
+  # al netto della commissione, calcolata con i tassi sotto: va dichiarato
+  # nel regolamento (Art. 7), e la pagina di ricarica mostra al socio
+  # un'anteprima del credito netto prima di pagare. Il gateway addebita
+  # comunque sempre l'importo pieno (nessun sovrapprezzo sulla carta).
+  # I tassi vanno riverificati periodicamente sui contratti dei gateway:
+  # percentuale in %, fissa in euro per transazione, soglia_gratuita in
+  # euro (nessuna commissione fino a quell'importo compreso).
+  commissione_gateway:
+    a_carico_socio: false
+    tassi:
+      stripe:
+        percentuale: 1.5
+        fissa: 0.25
+      satispay:
+        percentuale: 0.95
+        soglia_gratuita: 10
