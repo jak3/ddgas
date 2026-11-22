@@ -19,12 +19,14 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from psycopg2.errors import UniqueViolation
 
 from delek.controller.auth import get_utenti, is_ruolo, login_required
 from delek.controller.db import atomic, get_db
 from delek.controller.pagamenti import (
     IMPORTO_MASSIMO,
     IMPORTO_MINIMO,
+    annulla_pagamento,
     conferma_pagamento,
     registra_pagamento_creato,
 )
@@ -212,39 +214,80 @@ def risolvi_automaticamente(riga):
     return True
 
 
+def dichiarazioni_pendenti(id_utente):
+    """ Bonifici dichiarati dall'utente e non ancora accreditati (stato
+    'creato'): spariscono quando vengono abbinati a una riga dell'estratto
+    conto, in automatico o dal tesoriere dalla coda, o a un versamento
+    registrato a mano in Cassa (-> 'completato', vedi movimenti._chiudi_
+    dichiarazione_bonifico()), o quando l'utente li annulla (-> 'fallito'). """
+    get_db().execute(
+        """ SELECT id, importo, creato_il FROM ricariche_esterne
+            WHERE provider = 'bonifico' AND stato = 'creato'
+              AND id_utente = %s
+            ORDER BY creato_il """,
+        (id_utente,)
+    )
+    return get_db().fetchall()
+
+
+def _render_dichiara():
+    return render_template(
+        'estratto_conto/dichiara.html',
+        pendenti=dichiarazioni_pendenti(g.user['id'])
+    )
+
+
 @bp.route('/dichiara', methods=('GET', 'POST'))
 @login_required
 def dichiara():
-    """Un gasista dichiara di aver fatto un bonifico: se l'importo coincide
+    """ Un gasista dichiara di aver fatto un bonifico: se l'importo coincide
     con un'unica riga dell'estratto conto (aiutato dalla causale in caso di
-    ambiguità), l'accredito parte in automatico al prossimo import."""
+    ambiguità), l'accredito parte in automatico al prossimo import. """
     if request.method == 'POST':
         try:
             importo = float(request.form['importo'])
         except (KeyError, ValueError):
             flash('Importo non valido', 'warning')
-            return render_template('estratto_conto/dichiara.html')
+            return _render_dichiara()
 
         if not IMPORTO_MINIMO <= importo <= IMPORTO_MASSIMO:
-            flash(
-                'Importo non valido: deve essere tra {0} e {1} euro'.format(
-                    IMPORTO_MINIMO, IMPORTO_MASSIMO
-                ),
-                'warning',
-            )
-            return render_template('estratto_conto/dichiara.html')
+            flash('Importo non valido: deve essere tra {0} e {1} euro'.format(
+                IMPORTO_MINIMO, IMPORTO_MASSIMO), 'warning')
+            return _render_dichiara()
 
         registra_pagamento_creato(
             'bonifico', secrets.token_hex(8), g.user['id'], importo
         )
         flash(
             "Dichiarazione registrata: il credito comparirà dopo il prossimo"
-            " caricamento dell'estratto conto.",
-            'success',
+            " caricamento dell'estratto conto.", 'success'
         )
         return redirect(url_for('estratto_conto.dichiara'))
 
-    return render_template('estratto_conto/dichiara.html')
+    return _render_dichiara()
+
+
+@bp.route('/dichiara/<int:id_dichiarazione>/annulla', methods=('POST',))
+@login_required
+def annulla_dichiarazione(id_dichiarazione):
+    """ Il gasista ritira una propria dichiarazione non ancora accreditata
+    (importo sbagliato, bonifico mai fatto, o accreditato a mano dal
+    tesoriere con un importo diverso da quello dichiarato). Va tolta anche perché una
+    dichiarazione pendente rende il suo autore candidato per ogni futura
+    riga dello stesso importo (vedi trova_candidati()). """
+    get_db().execute(
+        """ SELECT provider_ref FROM ricariche_esterne
+            WHERE id = %s AND id_utente = %s
+              AND provider = 'bonifico' AND stato = 'creato' """,
+        (id_dichiarazione, g.user['id'])
+    )
+    dichiarazione = get_db().fetchone()
+    if dichiarazione and annulla_pagamento(
+            'bonifico', dichiarazione['provider_ref'], 'annullata dal gasista'):
+        flash('Dichiarazione annullata', 'success')
+    else:
+        flash('Dichiarazione non trovata o già accreditata', 'warning')
+    return redirect(url_for('estratto_conto.dichiara'))
 
 
 @bp.route('/configurazione', methods=('GET', 'POST'))
@@ -372,6 +415,30 @@ def coda():
     )
 
 
+def _abbina_dichiarazione(id_utente, importo, provider_ref):
+    """ Assegnazione manuale dalla coda: se l'utente scelto ha una
+    dichiarazione pendente dello stesso importo, è quella a essere
+    accreditata (la più vecchia), invece di crearne una nuova e lasciare
+    la dichiarazione 'creato' per sempre: resterebbe visibile come non
+    accreditata e lo renderebbe candidato per future righe dello stesso
+    importo. La si "rinomina" al provider_ref deterministico della riga,
+    così un doppio submit resta idempotente come prima: se 'riga-<id>'
+    esiste già, la UNIQUE (provider, provider_ref) fa fallire l'UPDATE e
+    non si tocca nulla. """
+    try:
+        get_db().execute(
+            """ UPDATE ricariche_esterne SET provider_ref = %s
+                WHERE id = (
+                    SELECT id FROM ricariche_esterne
+                    WHERE provider = 'bonifico' AND stato = 'creato'
+                      AND id_utente = %s AND importo = %s
+                    ORDER BY creato_il LIMIT 1) """,
+            (provider_ref, id_utente, importo)
+        )
+    except UniqueViolation:
+        pass
+
+
 @bp.route('/risolvi/<int:id_riga>', methods=('POST',))
 @login_required
 @is_ruolo(['moderatore', 'tesoriere'])
@@ -396,6 +463,7 @@ def risolvi(id_riga):
         return redirect(url_for('estratto_conto.coda'))
 
     provider_ref = 'riga-{0}'.format(id_riga)
+    _abbina_dichiarazione(id_utente, riga['importo'], provider_ref)
     registra_pagamento_creato('bonifico', provider_ref, id_utente, riga['importo'])
     conferma_pagamento('bonifico', provider_ref)
     _segna_riga_accreditata(id_riga, id_utente, provider_ref)

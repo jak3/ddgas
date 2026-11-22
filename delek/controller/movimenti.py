@@ -157,6 +157,27 @@ def get_tipologie_movimenti():
     return get_db().fetchall()
 
 
+def _chiudi_dichiarazione_bonifico(id_utente, importo, id_movimento):
+    """Il tesoriere accredita a mano in Cassa un versamento: se l'utente
+    aveva dichiarato un bonifico dello stesso importo (pagina Ricarica con
+    Bonifico) ancora in attesa, la più vecchia viene chiusa e collegata a
+    questo movimento. Senza, resterebbe 'creato' per sempre: mostrata
+    all'utente come ancora da accreditare e candidata per l'abbinamento
+    automatico di ogni futura riga dell'estratto conto dello stesso importo
+    (vedi estratto_conto.trova_candidati()). Importo diverso: non si tocca
+    nulla, la dichiarazione la annulla l'utente."""
+    get_db().execute(
+        """ UPDATE ricariche_esterne SET stato = 'completato', id_movimento = %s
+            WHERE id = (
+                SELECT id FROM ricariche_esterne
+                WHERE provider = 'bonifico' AND stato = 'creato'
+                  AND id_utente = %s AND importo = %s
+                ORDER BY creato_il LIMIT 1
+                FOR UPDATE) """,
+        (id_movimento, id_utente, importo),
+    )
+
+
 def _handle(inputs):
     error = check_inputs_movimento(inputs)
 
@@ -213,7 +234,14 @@ def _handle(inputs):
             return {'error_msg': u'Un giroconto necessita di due utenti diversi'}
 
         with atomic():
-            insert_movimento(inputs)
+            id_movimento = insert_movimento(inputs)
+
+            if int(inputs['tipologia']) == tipologie['versamento'] and inputs.get(
+                'per_id_utente'
+            ):
+                _chiudi_dichiarazione_bonifico(
+                    inputs['per_id_utente'], inputs['importo'], id_movimento
+                )
 
             if int(inputs['tipologia']) == tipologie['giroconto']:
                 # In (2) vedi sopra

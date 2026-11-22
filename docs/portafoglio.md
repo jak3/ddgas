@@ -48,6 +48,11 @@ Tre vie, a seconda di cosa è stato attivato per l'istanza:
    accredita da solo. Solo i bonifici che restano ambigui (o senza alcun
    riferimento riconoscibile) finiscono in una coda che lo staff risolve
    a mano.
+   Finché il bonifico non è accreditato, il socio vede le proprie
+   dichiarazioni in attesa nella stessa pagina e può annullarle (importo
+   sbagliato, bonifico mai fatto). Una dichiarazione si chiude da sola
+   anche quando lo staff accredita lo stesso importo a mano, dalla coda o
+   registrando il versamento in Cassa.
 
 ### Giroconto
 

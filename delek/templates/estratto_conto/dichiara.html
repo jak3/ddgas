@@ -5,14 +5,15 @@
 {% endblock %}
 
 {% block content %}
-<p>Versa l'importo che vuoi ricaricare sul conto dell'associazione:</p>
-<p>IBAN: <b>{{ associazione.bancari.iban }}</b></p>
-
-<p>Per farti riconoscere in automatico, dichiara qui sotto l'importo che
-stai per versare (prima o dopo aver fatto il bonifico). In alternativa,
-scrivi nella causale del bonifico uno tra: il tuo username
+<p>Versa l'importo che vuoi ricaricare sul conto dell'associazione.
+Scrivi nella causale del bonifico uno tra: il tuo username
 (<code>{{ g.user.username }}</code>), la tua email, il tuo nome e cognome, o
 il codice <code>RIC-{{ g.user.id }}</code>.</p>
+<p>IBAN: <b>{{ associazione.bancari.iban }}</b></p>
+
+<p>Per agevolare il lavoro del tesoriere e farti riconoscere in automatico dal
+software, dichiara qui sotto l'importo che stai per versare (prima o dopo aver
+fatto il bonifico).</p>
 
 <form action="{{ url_for('estratto_conto.dichiara') }}" method="post">{{ csrf_field() }}
   <div class="field">
@@ -26,6 +27,34 @@ il codice <code>RIC-{{ g.user.id }}</code>.</p>
       Ho fatto (o sto per fare) un bonifico</button>
   </div>
 </form>
+
+{% if pendenti %}
+<h2>Bonifici dichiarati in attesa di accredito</h2>
+<p>Restano qui finché il bonifico non viene accreditato sul tuo conto. Se
+hai dichiarato un importo sbagliato, o non hai poi fatto il bonifico,
+annulla la dichiarazione.</p>
+<ul style="list-style: none inside" class="overflow-wrap-anywhere">
+  {% for dichiarazione in pendenti %}
+  <li class="border padding-xs">
+    <div class="group group-xxs group-wrap-mobile">
+      <ul>
+        <li>
+          <p><b>{{ '%.2f' | format(dichiarazione.importo) }} &euro;</b>
+            dichiarato il {{ dichiarazione.creato_il | data }}</p>
+        </li>
+        <li>
+          <form method="post"
+                action="{{ url_for('estratto_conto.annulla_dichiarazione', id_dichiarazione=dichiarazione.id) }}"
+                onsubmit="return confirm('Annullare la dichiarazione di {{ '%.2f' | format(dichiarazione.importo) }} €?');">{{ csrf_field() }}
+            <button type="submit" class="button button-border button-xxs">Annulla</button>
+          </form>
+        </li>
+      </ul>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
 
 <p>Il credito comparirà sul tuo conto dopo che il tesoriere avrà caricato il
 prossimo estratto conto: può volerci qualche giorno.</p>

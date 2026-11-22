@@ -1,6 +1,7 @@
 """Test per l'import dell'estratto conto e le ricariche via bonifico."""
 
 import io
+import re
 
 import psycopg2
 from werkzeug.security import generate_password_hash
@@ -292,4 +293,127 @@ def test_importa_matching_e_regressioni(login_moderatore, moderatore):
             (id_riga_scarto,),
         )
         assert cur.fetchone() == ('scartato', None, None)
+    conn.close()
+
+
+# --- Dichiarazioni pendenti visibili al gasista ----------------------------
+
+def _dichiara(client, importo):
+    token = get_csrf_token(client, '/estratto-conto/dichiara')
+    resp = client.post('/estratto-conto/dichiara',
+                       data={'importo': importo, 'csrf_token': token})
+    assert resp.status_code == 302, resp.data
+
+
+def _pendenti(client):
+    """ Importi mostrati nella sezione delle dichiarazioni in attesa """
+    html = client.get('/estratto-conto/dichiara').data.decode('utf8')
+    if 'in attesa di accredito' not in html:
+        return []
+    sezione = html.split('in attesa di accredito', 1)[1]
+    return re.findall(r'<b>([0-9.]+) &euro;</b>\s*dichiarato il', sezione)
+
+
+def test_dichiara_mostra_pendenti_finche_non_accreditati(login_moderatore):
+    """ Le dichiarazioni compaiono nella pagina finché l'import
+    dell'estratto conto non le accredita, poi spariscono. """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+    conn.close()
+
+    assert _pendenti(client) == []
+    _dichiara(client, '42')
+    _dichiara(client, '10.50')
+    assert _pendenti(client) == ['42.00', '10.50']
+
+    resp = _upload(client, [('24/08/2026', 'versamento gas', '42,00')])
+    assert resp.status_code == 302, resp.data
+    assert _pendenti(client) == ['10.50']
+
+
+def test_annulla_dichiarazione_solo_propria(login_moderatore, moderatore):
+    """ Il gasista può annullare una propria dichiarazione pendente (non è
+    più mostrata né candidata per l'abbinamento), ma non quella di un
+    altro utente. """
+    client = login_moderatore
+    _dichiara(client, '25')
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_altro = _crea_utente(cur, 'altro')
+        cur.execute(
+            "INSERT INTO ricariche_esterne (provider, provider_ref, id_utente, importo)"
+            " VALUES ('bonifico', 'dich-altro', %s, 25.00) RETURNING id",
+            (id_altro,))
+        id_dich_altro = cur.fetchone()[0]
+        cur.execute(
+            "SELECT id FROM ricariche_esterne WHERE id_utente = %s",
+            (moderatore['id'],))
+        id_dich_mia = cur.fetchone()[0]
+    conn.close()
+
+    token = get_csrf_token(client, '/estratto-conto/dichiara')
+    for id_dich in (id_dich_altro, id_dich_mia):
+        resp = client.post(
+            '/estratto-conto/dichiara/{0}/annulla'.format(id_dich),
+            data={'csrf_token': token})
+        assert resp.status_code == 302, resp.data
+
+    assert _pendenti(client) == []
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, stato FROM ricariche_esterne ORDER BY id")
+        stati = dict(cur.fetchall())
+    conn.close()
+    assert stati == {id_dich_mia: 'fallito', id_dich_altro: 'creato'}
+
+
+def test_risolvi_manuale_chiude_la_dichiarazione_dell_utente(login_moderatore):
+    """ Regressione: assegnando a mano dalla coda una riga a un utente che
+    aveva dichiarato lo stesso importo, la sua dichiarazione restava
+    'creato' per sempre (accreditata con un nuovo provider_ref 'riga-<id>'):
+    risultava ancora in attesa e lo rendeva candidato per ogni futura riga
+    dello stesso importo. Ora è la dichiarazione stessa a essere accreditata,
+    e il doppio submit resta idempotente. """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        id_a = _crea_utente(cur, 'dichiarantea')
+        id_b = _crea_utente(cur, 'dichiaranteb')
+        for ref, id_u in (('dich-a', id_a), ('dich-b', id_b)):
+            cur.execute(
+                "INSERT INTO ricariche_esterne (provider, provider_ref, id_utente, importo)"
+                " VALUES ('bonifico', %s, %s, 15.00)", (ref, id_u))
+    conn.close()
+
+    resp = _upload(client, [('24/08/2026', 'bonifico generico', '15,00')])
+    assert resp.status_code == 302, resp.data
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, stato FROM righe_estratto_conto")
+        id_riga, stato = cur.fetchone()
+    conn.close()
+    assert stato == 'da_verificare'  # due dichiaranti: ambigua
+
+    token = get_csrf_token(client, '/estratto-conto/coda')
+    for _ in range(2):
+        resp = client.post('/estratto-conto/risolvi/{0}'.format(id_riga),
+                           data={'id_utente': id_a, 'csrf_token': token})
+        assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id_utente, stato, provider_ref, id_movimento IS NOT NULL"
+            " FROM ricariche_esterne ORDER BY id_utente")
+        assert cur.fetchall() == [
+            (id_a, 'completato', 'riga-{0}'.format(id_riga), True),
+            (id_b, 'creato', 'dich-b', False),
+        ]
+        cur.execute('SELECT COUNT(*) FROM movimenti WHERE per_id_utente = %s', (id_a,))
+        assert cur.fetchone()[0] == 1
     conn.close()
