@@ -146,6 +146,34 @@ def test_ordine_iscrizione_post_only_e_idempotente(
     conn.close()
 
 
+def test_produttori_list_mostra_bottone_iscrizione_produttore(
+    login_moderatore, produttore_con_listino
+):
+    """ /produttori/ (non solo /ordini/) deve offrire l'iscrizione/disiscrizione
+    permanente al produttore, anche senza un ordine in scadenza. """
+    client = login_moderatore
+
+    resp = client.get('/produttori/')
+    assert resp.status_code == 200, resp.data
+    assert 'notifiche/produttore/{0}/iscriviti'.format(
+        produttore_con_listino).encode() in resp.data
+    assert 'notifiche/produttore/{0}/disiscriviti'.format(
+        produttore_con_listino).encode() not in resp.data
+
+    token = get_csrf_token(client, '/produttori/create')
+    resp = client.post(
+        '/notifiche/produttore/{0}/iscriviti'.format(produttore_con_listino),
+        data={'csrf_token': token},
+    )
+    assert resp.status_code == 302, resp.data
+
+    resp = client.get('/produttori/')
+    assert 'notifiche/produttore/{0}/disiscriviti'.format(
+        produttore_con_listino).encode() in resp.data
+    assert 'notifiche/produttore/{0}/iscriviti'.format(
+        produttore_con_listino).encode() not in resp.data
+
+
 def test_esegui_promemoria_ordini_destinatari_e_idempotenza(
     smtp, app, produttore_con_listino
 ):

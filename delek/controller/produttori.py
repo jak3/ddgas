@@ -105,8 +105,20 @@ def list_produttori():
         produttore['id']: get_referenti(produttore['id']) for produttore in produttori
     }
 
+    produttori_notificati = set()
+    if g.user:
+        dbi.execute(
+            'SELECT id_produttore FROM notifiche_produttore WHERE id_utente = %s',
+            (g.user['id'],),
+        )
+        produttori_notificati = {row['id_produttore'] for row in dbi.fetchall()}
+
     return render_template(
-        'produttori/list.html', produttori=produttori, referenti=referenti, mesi=MESI
+        'produttori/list.html',
+        produttori=produttori,
+        referenti=referenti,
+        produttori_notificati=produttori_notificati,
+        mesi=MESI,
     )
 
 

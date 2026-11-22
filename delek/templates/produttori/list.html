@@ -87,6 +87,19 @@
                                                                     Contatti</button></li>
                   {% endif %}
                   <li><a class="button button-xxs button-warning button-border" href="{{ url_for('listini.list_prodotti', id_produttore=produttore.id) }}">Vedi Prodotti</a></li>
+                  <li>
+                    {% if produttore.id in produttori_notificati %}
+                    <form method="post" style="display: inline"
+                          action="{{ url_for('notifiche.produttore_disiscriviti', id_produttore=produttore.id) }}">{{ csrf_field() }}
+                      <button type="submit" class="button button-xxs button-warning button-border">Non avvisarmi più per questo produttore</button>
+                    </form>
+                    {% else %}
+                    <form method="post" style="display: inline"
+                          action="{{ url_for('notifiche.produttore_iscriviti', id_produttore=produttore.id) }}">{{ csrf_field() }}
+                      <button type="submit" class="button button-xxs button-warning button-border">Avvisami sempre per questo produttore</button>
+                    </form>
+                    {% endif %}
+                  </li>
                   {% if produttore.id in g.referenze or 'moderatore' in g.ruoli %}
                   <li><a class="button button-xxs button-warning button-border"
                          href="{{ url_for('ordini.update',
