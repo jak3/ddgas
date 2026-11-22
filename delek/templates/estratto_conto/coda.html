@@ -36,6 +36,14 @@ ricariche).</p>
           </p>
         </li>
         {% endif %}
+        {% if doppioni.get(riga.id) %}
+        <li>
+          <p class="color-warning"><b>Attenzione:</b> questo utente ha già un
+            accredito con lo stesso importo nella stessa data valuta. Non è
+            stata accreditata in automatico per evitare un possibile doppione:
+            verifica prima di confermare.</p>
+        </li>
+        {% endif %}
         <li>
           <div class="group group-xxs group-wrap-mobile">
             <ul>

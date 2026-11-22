@@ -441,7 +441,7 @@ def check_inputs_contenuto(inputs):
 # export bancari italiani.
 FORMATO_DATA_VALIDI = r'(%d/%m/%Y|%Y-%m-%d|%d-%m-%Y)'
 ENCODING_VALIDI = r'(utf-8|latin-1|cp1252)'
-SEPARATORE_CSV_VALIDI = r'(,|;|\|)'
+SEPARATORE_CSV_VALIDI = r'(,|;|\||\t)'
 
 
 def check_inputs_configurazione_estratto_conto(inputs):

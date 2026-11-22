@@ -16,6 +16,14 @@ import passato.</p>
   <div class="field">
     <input type="file" id="estratto" name="estratto" accept="text/csv">
   </div>
+  <div class="field">
+    <label for="periodo">Periodo da importare</label>
+    <select name="periodo" id="periodo">
+      <option value="tutto" selected>Tutto il file</option>
+      <option value="settimana">Ultima settimana</option>
+      <option value="mese">Ultimo mese</option>
+    </select>
+  </div>
   <button type="submit"
           class="button button-xs button-pill button-border button-warning">
     Importa Estratto Conto</button>

@@ -2,6 +2,7 @@
 
 import io
 import re
+from datetime import date, timedelta
 
 import psycopg2
 from werkzeug.security import generate_password_hash
@@ -127,6 +128,206 @@ def test_importa_senza_configurazione_redirige(login_moderatore):
     resp = login_moderatore.get('/estratto-conto/importa')
     assert resp.status_code == 302
     assert '/estratto-conto/configurazione' in resp.headers['Location']
+
+
+def test_importa_scarta_righe_malformate_senza_abortire(login_moderatore):
+    """ Una riga con importo non conforme non deve bloccare l'import delle
+    altre righe valide nello stesso file (punto 2). """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        _crea_utente(cur, 'buonagente')
+    conn.close()
+
+    token = get_csrf_token(client, '/estratto-conto/importa')
+    testo = (
+        'Data;Causale;Importo\n'
+        '24/08/2026;bonifico buonagente mensile;18,50\n'
+        '24/08/2026;riga rotta;non-un-numero\n'
+    )
+    resp = client.post(
+        '/estratto-conto/importa',
+        data={
+            'estratto': (io.BytesIO(testo.encode('utf-8')), 'estratto.csv'),
+            'csrf_token': token,
+        },
+        content_type='multipart/form-data'
+    )
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT COUNT(*) FROM righe_estratto_conto')
+        assert cur.fetchone()[0] == 1
+        cur.execute("SELECT stato FROM righe_estratto_conto WHERE importo = 18.50")
+        assert cur.fetchone()[0] == 'accreditato'
+    conn.close()
+
+
+def test_importa_causale_normalizzata_non_duplica(login_moderatore):
+    """ Stessa operazione con causale leggermente diversa (spazi/maiuscole)
+    tra due import non viene reinserita (punto 1, dedup). """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        _crea_utente(cur, 'normalizzato')
+    conn.close()
+
+    resp = _upload(client, [('24/08/2026', 'Bonifico  normalizzato mensile', '18,50')])
+    assert resp.status_code == 302, resp.data
+    resp = _upload(client, [('24/08/2026', '  bonifico normalizzato   MENSILE', '18,50')])
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT COUNT(*) FROM righe_estratto_conto')
+        assert cur.fetchone()[0] == 1
+    conn.close()
+
+
+def test_importa_non_riaccredita_stesso_utente_importo_data(login_moderatore):
+    """ Se lo stesso utente ha già un accredito con lo stesso importo nella
+    stessa data valuta, una riga "nuova" (causale troppo diversa per il
+    dedup) che risolverebbe allo stesso identico utente non viene
+    accreditata in automatico: resta da verificare (punto 1, secondo
+    controllo). """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        _crea_utente(cur, 'duevolte')
+    conn.close()
+
+    resp = _upload(client, [('24/08/2026', 'bonifico duevolte mensile', '18,50')])
+    assert resp.status_code == 302, resp.data
+    # Causale completamente diversa: non intercettata dal dedup sulla riga
+    # grezza, ma stesso utente/importo/data_valuta del primo accredito.
+    resp = _upload(client, [('24/08/2026', 'versamento SEPA rif. 998 duevolte', '18,50')])
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT COUNT(*) FROM righe_estratto_conto')
+        assert cur.fetchone()[0] == 2
+        cur.execute("SELECT stato, id_utente FROM righe_estratto_conto ORDER BY id")
+        righe = cur.fetchall()
+        assert righe[0][0] == 'accreditato'
+        assert righe[1] == ('da_verificare', None)
+    conn.close()
+
+
+def test_importa_filtro_periodo_scarta_righe_fuori_range(login_moderatore):
+    """ Con periodo='settimana', una riga con data_valuta molto vecchia
+    viene ignorata e non finisce in righe_estratto_conto (punto 4). """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        _crea_utente(cur, 'vecchiobonifico')
+    conn.close()
+
+    token = get_csrf_token(client, '/estratto-conto/importa')
+    ieri = (date.today() - timedelta(days=1)).strftime('%d/%m/%Y')
+    testo = (
+        'Data;Causale;Importo\n'
+        '{0};bonifico recente;18,50\n'
+        '01/01/2020;bonifico vecchissimo;9,00\n'
+    ).format(ieri)
+    resp = client.post(
+        '/estratto-conto/importa',
+        data={
+            'estratto': (io.BytesIO(testo.encode('utf-8')), 'estratto.csv'),
+            'periodo': 'settimana',
+            'csrf_token': token,
+        },
+        content_type='multipart/form-data'
+    )
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT COUNT(*) FROM righe_estratto_conto')
+        assert cur.fetchone()[0] == 1
+        cur.execute('SELECT importo FROM righe_estratto_conto')
+        assert float(cur.fetchone()[0]) == 18.50
+    conn.close()
+
+
+def test_configurazione_accetta_separatore_tabulazione(login_moderatore):
+    """ La tabulazione è un'opzione valida di separatore CSV (punto 3). """
+    client = login_moderatore
+    token = get_csrf_token(client, '/estratto-conto/configurazione')
+    resp = client.post(
+        '/estratto-conto/configurazione',
+        data={
+            'colonna_data': 'Data',
+            'colonna_causale': 'Causale',
+            'colonna_importo': 'Importo',
+            'formato_data': '%d/%m/%Y',
+            'separatore_csv': '\t',
+            'encoding': 'utf-8',
+            'decimale_virgola': '1',
+            'csrf_token': token,
+        }
+    )
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT separatore_csv FROM configurazione_estratto_conto WHERE id = 1')
+        assert cur.fetchone()[0] == '\t'
+    conn.close()
+
+
+def test_importa_scarta_automaticamente_pagamenti_aggregati(login_moderatore):
+    """ Una riga con la firma testuale di una liquidazione aggregata
+    Satispay viene inserita già 'scartato', non entra nel matching né nella
+    coda di verifica manuale. """
+    client = login_moderatore
+    conn = _connect()
+    with conn.cursor() as cur:
+        _imposta_configurazione(cur)
+        cur.execute("INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')")
+        _crea_utente(cur, 'normale')
+    conn.close()
+
+    causale_satispay = (
+        "Bonifico dall'estero satispay *SATISPAY EUROPE S.A."
+        ' 019FC4D91FF9773781FC4211154AAE6D ASSOCIAZIONE GAS MALATESTA APS'
+        ' SITE Data ordine: 03/08/2026 Localita ordinante: LUXEMBOURG'
+        ' Ragione sociale ordinante: SATISPAY EUROPE S.A. Indirizzo'
+        ' ordinante: BOULEVARD ROYAL ID_BONIFICO:'
+        ' 019fc4d91ff9773781fc4211154aae6d'
+    )
+    righe = [
+        ('24/08/2026', 'bonifico normale mensile', '18,50'),
+        ('24/08/2026', causale_satispay, '250,00'),
+    ]
+    resp = _upload(client, righe)
+    assert resp.status_code == 302, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute('SELECT COUNT(*) FROM righe_estratto_conto')
+        assert cur.fetchone()[0] == 2
+        cur.execute(
+            "SELECT stato, id_utente FROM righe_estratto_conto WHERE importo = 250.00"
+        )
+        assert cur.fetchone() == ('scartato', None)
+        cur.execute(
+            "SELECT COUNT(*) FROM righe_estratto_conto WHERE stato = 'da_verificare'"
+        )
+        assert cur.fetchone()[0] == 0  # solo la riga normale, e quella viene accreditata
+    conn.close()
+
+    resp = client.get('/estratto-conto/coda')
+    assert b'SATISPAY' not in resp.data
 
 
 def test_importa_matching_e_regressioni(login_moderatore, moderatore):

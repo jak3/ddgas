@@ -48,6 +48,11 @@ Tre vie, a seconda di cosa è stato attivato per l'istanza:
    accredita da solo. Solo i bonifici che restano ambigui (o senza alcun
    riferimento riconoscibile) finiscono in una coda che lo staff risolve
    a mano.
+   L'import tollera estratti conto sovrapposti (le righe già caricate non
+   vengono duplicate), può limitarsi all'ultima settimana o all'ultimo
+   mese, segnala a video le righe malformate senza bloccare le altre e
+   scarta da solo i bonifici di liquidazione aggregata dei gateway
+   (Satispay, Stripe), già accreditati socio per socio.
    Finché il bonifico non è accreditato, il socio vede le proprie
    dichiarazioni in attesa nella stessa pagina e può annullarle (importo
    sbagliato, bonifico mai fatto). Una dichiarazione si chiude da sola

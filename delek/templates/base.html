@@ -115,7 +115,8 @@ function hideShowMenu() {
           {% if messages %}
           <div class="padding-top-s">
             {% for category, message in messages %}
-            <p class="background-{{ category }} color-white padding-xs">{{ message }}</p>
+            <p class="background-{{ category }} color-white padding-xs"
+               style="white-space: pre-line">{{ message }}</p>
             {% endfor %}
           </div>
           {% endif %}

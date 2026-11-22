@@ -47,7 +47,7 @@ cambiarlo in qualsiasi momento, ad esempio se in futuro cambi banca.</p>
       {% for separatore in separatori_csv %}
       <option value="{{ separatore }}"
         {% if separatore == (dati.separatore_csv or separatori_csv[0]) %}selected{% endif %}>
-        {{ separatore }}</option>
+        {{ 'Tabulazione' if separatore == '\t' else separatore }}</option>
       {% endfor %}
     </select>
   </div>
