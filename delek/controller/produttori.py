@@ -204,7 +204,7 @@ def update(id_produttore):
     if request.method == 'POST':
 
         if request.form.get('id_utente'):
-            error = check_inputs_isid({'id': list(request.form.values())[0]})
+            error = check_inputs_isid({'id': request.form['id_utente']})
         else:
             inputs = build_mask_fix_inputs(dict(request.form))
             if len(get_referenti(id_produttore)) <= 0:

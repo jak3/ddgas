@@ -624,12 +624,18 @@ def gestione_permessi(id_utente):
         if 'password' in inputs.keys():
             inputs.pop('password')
 
-        error = (
-            check_inputs_utente(inputs)
-            if len(inputs.keys()) > 1
-            # 'id_ruolo' o 'id_produttore'
-            else check_inputs_isid({'id': list(inputs.values())[0]})
-        )
+        # Il campo giusto va letto per nome: ogni form invia anche
+        # csrf_token, quindi né la posizione né il numero dei campi dicono
+        # se si tratta del form "assegna ruolo/produttore" o del profilo.
+        if 'id_ruolo' in request.form or 'id_produttore' in request.form:
+            error = check_inputs_isid(
+                {
+                    'id': request.form.get('id_ruolo')
+                    or request.form.get('id_produttore')
+                }
+            )
+        else:
+            error = check_inputs_utente(inputs)
 
         if not error:
             if 'id_ruolo' in request.form.keys():
