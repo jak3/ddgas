@@ -1,5 +1,6 @@
 import os
 import re
+from unittest.mock import patch
 
 import psycopg2
 import pytest
@@ -76,6 +77,25 @@ def app():
     flask_app = create_app(local=True)
     flask_app.config.update(TESTING=True)
     return flask_app
+
+
+@pytest.fixture
+def smtp(app):
+    """Server SMTP finto: configura credenziali MAIL_* di test e sostituisce
+    smtplib.SMTP in delek.controller.posta. Restituisce l'istanza mock della
+    connessione; i messaggi inviati si leggono con messaggi_inviati(smtp)."""
+    app.config.update(
+        MAIL_USERNAME='gas@test.it',
+        MAIL_PASSWORD='pw-test',
+        MAIL_FROM='GasTest <gas@test.it>',
+    )
+    with patch('delek.controller.posta.smtplib.SMTP') as smtp_cls:
+        yield smtp_cls.return_value
+
+
+def messaggi_inviati(smtp):
+    """Lista degli EmailMessage passati a send_message() sul mock smtp"""
+    return [call.args[0] for call in smtp.send_message.call_args_list]
 
 
 @pytest.fixture

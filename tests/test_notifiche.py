@@ -1,14 +1,14 @@
 """Test per le iscrizioni ai promemoria di scadenza ordine e per l'invio."""
 
+import smtplib
 from datetime import timedelta
-from unittest.mock import patch
 
 import psycopg2
 from werkzeug.security import generate_password_hash
 
 from delek.controller import notifiche
 from delek.controller.tempo import adesso
-from tests.conftest import DB_HOST, TEST_DB, get_csrf_token
+from tests.conftest import DB_HOST, TEST_DB, get_csrf_token, messaggi_inviati
 
 
 def _connect():
@@ -146,9 +146,8 @@ def test_ordine_iscrizione_post_only_e_idempotente(
     conn.close()
 
 
-@patch('delek.controller.notifiche.SendGridAPIClient')
 def test_esegui_promemoria_ordini_destinatari_e_idempotenza(
-    mock_sendgrid_client, app, produttore_con_listino
+    smtp, app, produttore_con_listino
 ):
     """Referenti (sempre) + iscritti permanenti + iscritti one-off ricevono
     il promemoria, un utente non iscritto no; un secondo run non re-invia;
@@ -190,17 +189,12 @@ def test_esegui_promemoria_ordini_destinatari_e_idempotenza(
         )
     conn.close()
 
-    mock_send = mock_sendgrid_client.return_value.send
-
     with app.app_context():
         riepilogo = notifiche.esegui_promemoria_ordini()
 
     assert 'ordini processati' in riepilogo
 
-    inviati_a = {
-        call.args[0].get()['personalizations'][0]['to'][0]['email']
-        for call in mock_send.call_args_list
-    }
+    inviati_a = {msg['To'] for msg in messaggi_inviati(smtp)}
     assert inviati_a == {'referente1@test.it', 'permanente1@test.it', 'oneoff1@test.it'}
 
     conn = _connect()
@@ -218,10 +212,10 @@ def test_esegui_promemoria_ordini_destinatari_e_idempotenza(
         assert cur.fetchone()[0] is False
     conn.close()
 
-    mock_send.reset_mock()
+    smtp.send_message.reset_mock()
     with app.app_context():
         notifiche.esegui_promemoria_ordini()
-    assert mock_send.call_count == 0, 'un ordine già processato non va rinotificato'
+    assert smtp.send_message.call_count == 0, 'un ordine già processato non va rinotificato'
 
 
 def test_modifica_scadenza_resetta_promemoria_inviato(
@@ -263,5 +257,35 @@ def test_modifica_scadenza_resetta_promemoria_inviato(
             'SELECT promemoria_inviato FROM dettagli_ordini WHERE id = %s',
             (id_dettaglio,),
         )
+        assert cur.fetchone()[0] is False
+    conn.close()
+
+
+def test_promemoria_ritentato_se_login_smtp_fallisce(
+    smtp, app, produttore_con_listino
+):
+    """ Se la connessione/login SMTP fallisce (credenziali revocate, quota
+    superata) nessuna email parte: l'ordine NON va marcato come notificato,
+    così il run successivo ritenta invece di perdere il promemoria. """
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_referente = _crea_utente(cur, 'referente1')
+        id_dettaglio = _crea_dettaglio_ordine(
+            cur, produttore_con_listino, adesso() + timedelta(hours=12))
+        cur.execute(
+            'INSERT INTO referenze (id_produttore, id_utente) VALUES (%s, %s)',
+            (produttore_con_listino, id_referente))
+    conn.close()
+
+    smtp.login.side_effect = smtplib.SMTPAuthenticationError(535, b'no')
+    with app.app_context():
+        notifiche.esegui_promemoria_ordini()
+    assert smtp.send_message.call_count == 0
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT promemoria_inviato FROM dettagli_ordini WHERE id = %s',
+            (id_dettaglio,))
         assert cur.fetchone()[0] is False
     conn.close()

@@ -1,11 +1,10 @@
 """Iscrizioni ai promemoria email di scadenza ordine e invio del promemoria"""
 
 from flask import Blueprint, current_app, g, redirect, url_for
-from sendgrid import SendGridAPIClient
-from sendgrid.helpers.mail import Mail
 
 from delek.controller.auth import login_required
 from delek.controller.db import get_db
+from delek.controller.posta import connessione_smtp, invia_email
 
 bp = Blueprint('notifiche', __name__, url_prefix='/notifiche')
 
@@ -104,35 +103,33 @@ def get_destinatari(id_produttore, id_dettaglio_ordine):
 
 
 def invia_promemoria(ordine, destinatari):
-    """Un invio SendGrid per destinatario (non un unico messaggio
-    multi-to_emails, per non esporre la lista a tutti). Un invio fallito
-    non blocca gli altri destinatari dello stesso ordine."""
-    client = SendGridAPIClient(current_app.config['SENDGRID_API_KEY'])
-    inviate = 0
-    for email in destinatari:
-        msg = Mail(
-            from_email=current_app.config['SENDGRID_FROM_EMAIL'],
-            to_emails=email,
-            subject='Ordine {0} in scadenza'.format(ordine['nome_produttore']),
-            plain_text_content=''.join(
-                [
-                    "L'ordine di {0} chiude il {1}.\n".format(
-                        ordine['nome_produttore'],
-                        ordine['scadenza'].strftime('%d/%m/%Y %H:%M'),
-                    ),
-                    'Se non hai ancora ordinato, fai in tempo.',
-                ]
+    """Un messaggio per destinatario (non un unico messaggio con tutti in
+    To, per non esporre la lista a tutti), su un'unica connessione SMTP.
+    Un invio fallito non blocca gli altri destinatari dello stesso ordine;
+    se invece fallisce la connessione/login solleva, così l'ordine non
+    viene marcato e il promemoria viene ritentato al run successivo."""
+    oggetto = 'Ordine {0} in scadenza'.format(ordine['nome_produttore'])
+    corpo = ''.join(
+        [
+            "L'ordine di {0} chiude il {1}.\n".format(
+                ordine['nome_produttore'],
+                ordine['scadenza'].strftime('%d/%m/%Y %H:%M'),
             ),
-        )
-        try:
-            client.send(msg)
-            inviate += 1
-        except Exception:
-            current_app.logger.exception(
-                "Invio promemoria fallito per %s (ordine produttore id=%s)",
-                email,
-                ordine['id_produttore'],
-            )
+            'Se non hai ancora ordinato, fai in tempo.',
+        ]
+    )
+    inviate = 0
+    with connessione_smtp() as conn:
+        for email in destinatari:
+            try:
+                conn.invia(email, oggetto, corpo)
+                inviate += 1
+            except Exception:
+                current_app.logger.exception(
+                    "Invio promemoria fallito per %s (ordine produttore id=%s)",
+                    email,
+                    ordine['id_produttore'],
+                )
     return inviate
 
 
@@ -170,14 +167,12 @@ def invia_notifica_apertura_ordine(ordine):
         corpo.append('Nota: {0}\n'.format(ordine['nota']))
     corpo.append('\nPer ordinare: {0}'.format(ordine['link']))
 
-    msg = Mail(
-        from_email=current_app.config['SENDGRID_FROM_EMAIL'],
-        to_emails=destinatario,
-        subject='Nuovo ordine aperto: {0}'.format(ordine['nome_produttore']),
-        plain_text_content=''.join(corpo),
-    )
     try:
-        SendGridAPIClient(current_app.config['SENDGRID_API_KEY']).send(msg)
+        invia_email(
+            destinatario,
+            'Nuovo ordine aperto: {0}'.format(ordine['nome_produttore']),
+            ''.join(corpo),
+        )
         return True
     except Exception:
         current_app.logger.exception(
@@ -190,7 +185,7 @@ def invia_notifica_apertura_ordine(ordine):
 def esegui_promemoria_ordini():
     """Per ogni ordine dovuto: calcola i destinatari, invia, e marca come
     processato solo se l'invio non solleva eccezione (send-then-mark: se
-    SendGrid fallisce del tutto per un ordine, il giorno dopo viene
+    l'SMTP fallisce del tutto per un ordine, il giorno dopo viene
     ritentato)."""
     dbi = get_db()
     ordini_processati = 0

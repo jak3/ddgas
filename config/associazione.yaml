@@ -8,7 +8,7 @@
 # questi dati.
 #
 # Attenzione: qui vanno solo dati pubblici. Chiavi/segreti (Stripe, Satispay,
-# PayPal, SendGrid, credenziali DB...) restano variabili d'ambiente, mai in
+# PayPal, credenziali SMTP, credenziali DB...) restano variabili d'ambiente, mai in
 # questo file.
 
 identita:

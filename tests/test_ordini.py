@@ -14,14 +14,13 @@ con l'allocazione dei pacchi (rimuovi_pacchi_inconclusi): chi risalva il
 form non deve perdere la priorità su un pacco già richiesto. """
 
 from datetime import timedelta
-from unittest.mock import patch
 
 import psycopg2
 from werkzeug.security import generate_password_hash
 
 from delek.controller.support_func_ordini import rimuovi_pacchi_inconclusi
 from delek.controller.tempo import adesso
-from tests.conftest import TEST_DB, get_csrf_token
+from tests.conftest import TEST_DB, get_csrf_token, messaggi_inviati
 
 
 def _connect():
@@ -358,41 +357,36 @@ def _post_create_ordine(client, id_produttore, **extra):
     return client.post('/ordini/create', data=data)
 
 
-@patch('delek.controller.notifiche.SendGridAPIClient')
 def test_apertura_ordine_invia_una_email_alla_mailing_list(
-    mock_sendgrid_client, app, login_moderatore, produttore_con_listino
+    smtp, app, login_moderatore, produttore_con_listino
 ):
     """ Aprire un nuovo ordine deve inviare UNA sola email all'indirizzo
     impostato in config/associazione.yaml (regole.
     mailing_list_apertura_ordini), non una per ogni gasista iscritto. """
     app.config['ASSOCIAZIONE']['regole']['mailing_list_apertura_ordini'] = (
         'dai-gas@googlegroups.com')
-    mock_send = mock_sendgrid_client.return_value.send
 
     resp = _post_create_ordine(login_moderatore, produttore_con_listino,
                                nota='Portare sacchetti')
     assert resp.status_code == 302, resp.data
-    assert mock_send.call_count == 1
 
-    msg = mock_send.call_args.args[0].get()
-    assert (msg['personalizations'][0]['to'][0]['email']
-           == 'dai-gas@googlegroups.com')
-    assert 'Produttore Test' in msg['subject']
-    corpo = msg['content'][0]['value']
+    [msg] = messaggi_inviati(smtp)
+    assert msg['To'] == 'dai-gas@googlegroups.com'
+    assert 'Produttore Test' in msg['Subject']
+    corpo = msg.get_content()
     assert 'Produttore Test' in corpo
     assert 'Portare sacchetti' in corpo
     assert '/ordini/effettua/{0}'.format(produttore_con_listino) in corpo
 
 
-@patch('delek.controller.notifiche.SendGridAPIClient')
 def test_apertura_ordine_creato_anche_se_invio_email_fallisce(
-    mock_sendgrid_client, app, login_moderatore, produttore_con_listino
+    smtp, app, login_moderatore, produttore_con_listino
 ):
     """ Un fallimento dell'invio della notifica non deve mai impedire la
     creazione dell'ordine, già avvenuta nello stesso INSERT. """
     app.config['ASSOCIAZIONE']['regole']['mailing_list_apertura_ordini'] = (
         'dai-gas@googlegroups.com')
-    mock_sendgrid_client.return_value.send.side_effect = Exception('boom')
+    smtp.send_message.side_effect = Exception('boom')
 
     resp = _post_create_ordine(login_moderatore, produttore_con_listino)
     assert resp.status_code == 302, resp.data
@@ -408,9 +402,8 @@ def test_apertura_ordine_creato_anche_se_invio_email_fallisce(
     conn.close()
 
 
-@patch('delek.controller.notifiche.SendGridAPIClient')
 def test_apertura_ordine_senza_mailing_list_configurata_non_invia(
-    mock_sendgrid_client, app, login_moderatore, produttore_con_listino
+    smtp, app, login_moderatore, produttore_con_listino
 ):
     """ Senza regole.mailing_list_apertura_ordini configurata (default
     per una nuova installazione), la notifica viene saltata
@@ -419,7 +412,7 @@ def test_apertura_ordine_senza_mailing_list_configurata_non_invia(
 
     resp = _post_create_ordine(login_moderatore, produttore_con_listino)
     assert resp.status_code == 302, resp.data
-    assert mock_sendgrid_client.return_value.send.call_count == 0
+    assert smtp.send_message.call_count == 0
 
     conn = _connect()
     with conn.cursor() as cur:

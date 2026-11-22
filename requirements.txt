@@ -7,6 +7,5 @@ cryptography
 gunicorn
 psycopg2
 requests
-sendgrid
 PyYAML
 stripe

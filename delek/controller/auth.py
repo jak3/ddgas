@@ -4,8 +4,6 @@ from io import StringIO, BytesIO
 from functools import wraps
 from datetime import datetime, date, timedelta
 import jwt
-from sendgrid import SendGridAPIClient
-from sendgrid.helpers.mail import Mail
 
 from flask import (
     Blueprint,
@@ -34,6 +32,7 @@ from delek.model.checks import (
 )
 
 from delek.controller.db import get_db, atomic, column_names_placeholders
+from delek.controller.posta import invia_email
 from delek.controller.tempo import adesso
 
 bp = Blueprint('auth', __name__, url_prefix='/auth')
@@ -293,21 +292,40 @@ def smemo():
                 reset_link = ''.join(
                     [request.host_url, url_for('auth.reset_password'), '?token=', token]
                 )
-                msg = Mail(
-                    from_email=current_app.config['SENDGRID_FROM_EMAIL'],
-                    to_emails=email,
-                    subject='GasMa - Reset della password',
-                    plain_text_content=''.join(
-                        [
-                            'Visita la seguente pagina per effettuare il',
-                            ' reset della tua password ( ',
-                            username,
-                            ' ).\n',
-                            reset_link,
-                        ]
-                    ),
-                )
-                SendGridAPIClient(current_app.config['SENDGRID_API_KEY']).send(msg)
+                # Un invio fallito (credenziali SMTP errate/revocate, quota
+                # giornaliera superata, rete) non deve diventare un 500: lo
+                # si registra e si avvisa l'utente che l'email non è partita.
+                try:
+                    invia_email(
+                        email,
+                        '{0} - Reset della password'.format(
+                            current_app.config['ASSOCIAZIONE']['identita']['nome_breve']
+                        ),
+                        ''.join(
+                            [
+                                'Visita la seguente pagina per effettuare il',
+                                ' reset della tua password ( ',
+                                username,
+                                ' ).\n',
+                                reset_link,
+                            ]
+                        ),
+                    )
+                except Exception:
+                    current_app.logger.exception(
+                        "Invio email reset password fallito per utente %s", username
+                    )
+                    flash(
+                        ' '.join(
+                            [
+                                'Non è stato possibile inviare l\'email per il',
+                                'ripristino della password. Riprova più tardi o',
+                                'contatta un amministratore del GAS.',
+                            ]
+                        ),
+                        'warning',
+                    )
+                    return render_template('auth/smemo.html')
                 flash(
                     ' '.join(
                         [

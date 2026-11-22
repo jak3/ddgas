@@ -87,8 +87,14 @@ va fatto da interfaccia (Membri → assegna ruolo) o a mano in DB.
 ## 4. Variabili d'ambiente
 
 Vedi `DEV.md` per l'elenco completo (`SECRET_KEY`, `DATABASE_URL`,
-`SENDGRID_API_KEY`/`SENDGRID_FROM_EMAIL`, `STRIPE_SECRET_KEY`/
+`MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM`, `STRIPE_SECRET_KEY`/
 `STRIPE_WEBHOOK_SECRET`, `SATISPAY_KEY_ID`/`SATISPAY_PRIVATE_KEY`).
+
+Le email (reset password, promemoria, avviso nuovi ordini) partono via
+SMTP: di default Gmail (`smtp.gmail.com:587`), con una *password per le
+app* dell'account mittente in `MAIL_PASSWORD`. Per un altro provider
+basta impostare anche `MAIL_SERVER`/`MAIL_PORT` (vedi
+`delek/controller/posta.py`).
 
 ## 5. Deploy
 
