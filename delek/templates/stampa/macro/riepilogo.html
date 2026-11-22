@@ -52,11 +52,17 @@
       {% endif %}
 
       {% if prodotto.n_min_colli > 1 %}
-        {% if prodotto.pending %}
-          {% if prodotto.pending > 1 %}
-          <b class="color-error">{{ prodotto.pending }} prodotti non fanno parte di un pacco chiuso!</b>
+        {# pending (solo nella pagina dell'ordine): quanti dei MIEI pezzi
+           resterebbero fuori da un pacco chiuso se l'ordine scadesse ora #}
+        {% if prodotto.pending is defined %}
+          {% if prodotto.pending == 0 %}
+          <b class="color-success">Ordine Confermato!</b>
+          {% elif prodotto.pending >= prodotto.colli_richiesti %}
+          <b class="color-warning">Ordine in Attesa: nessuno dei tuoi pezzi fa ancora parte di un pacco chiuso!</b>
           {% elif prodotto.pending == 1 %}
-          <b class="color-error">{{ prodotto.pending }} prodotto non fa parte di un pacco chiuso!</b>
+          <b class="color-error">1 dei tuoi pezzi non fa ancora parte di un pacco chiuso!</b>
+          {% else %}
+          <b class="color-error">{{ prodotto.pending }} dei tuoi pezzi non fanno ancora parte di un pacco chiuso!</b>
           {% endif %}
         {% elif prodotto.totale_ordinati // prodotto.n_min_colli != 0 %}
         <b class="color-success">Ordine Confermato!</b>

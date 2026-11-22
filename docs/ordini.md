@@ -37,6 +37,14 @@ Un produttore con un listino compilato (vedi
    giorno utile per ordinare) e data di consegna.
 2. Ogni socio, entro la scadenza, seleziona dal listino i prodotti e le
    quantità che vuole.
+   **Prodotti a pacchi**: se un prodotto si vende solo a pacchi (es. da
+   12 pezzi), i pezzi richiesti dai soci si sommano e i pacchi si
+   riempiono in ordine d'arrivo del singolo pezzo. Alla scadenza i pezzi
+   che non completano un pacco sono tolti a chi li ha chiesti per ultimo:
+   chi aggiunge pezzi in un secondo momento non scavalca chi aveva
+   ordinato prima, ma non perde il posto dei pezzi chiesti per primi.
+   Nel riepilogo in cima alla pagina dell'ordine ogni socio vede quanti
+   dei *propri* pezzi non fanno ancora parte di un pacco chiuso.
 3. Alla scadenza il referente chiude l'ordine: il sito calcola il totale
    per ciascun socio e lo scala dal credito. L'ordine passa tra quelli
    "chiusi", consultabile nell'archivio.

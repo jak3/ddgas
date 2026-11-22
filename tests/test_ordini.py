@@ -18,7 +18,8 @@ from datetime import timedelta
 import psycopg2
 from werkzeug.security import generate_password_hash
 
-from delek.controller.support_func_ordini import rimuovi_pacchi_inconclusi
+from delek.controller.support_func_ordini import (
+    _delete, rimuovi_pacchi_inconclusi)
 from delek.controller.tempo import adesso
 from tests.conftest import TEST_DB, get_csrf_token, messaggi_inviati
 
@@ -421,3 +422,163 @@ def test_apertura_ordine_senza_mailing_list_configurata_non_invia(
             (produttore_con_listino,))
         assert cur.fetchone() is not None
     conn.close()
+
+
+# --- Pacchi: priorità per ordine d'arrivo del singolo pezzo ---------------
+
+def _prepara_pacchi(cur, id_produttore, id_a):
+    """ Pasta a pacchi da 12, ordine aperto, credito per A e per un
+    secondo gasista B (creato qui). Ritorna (id_pasta, id_altro, id_b). """
+    id_pasta, id_altro = _listino_pasta_e_altro(cur, id_produttore)
+    _apri_ordine(cur, id_produttore)
+    _dai_credito(cur, id_a, 100)
+    id_b = _crea_utente(cur, 'gasista_b')
+    _dai_credito(cur, id_b, 100)
+    return id_pasta, id_altro, id_b
+
+
+def _taglia(app, id_produttore):
+    with app.app_context():
+        rimuovi_pacchi_inconclusi([{'id_produttore': id_produttore}])
+
+
+def _tranche(id_produttore):
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT id_utente, id_prodotto, colli FROM tranche_ordini'
+            ' WHERE id_produttore = %s ORDER BY richiesto_il, id',
+            (id_produttore,))
+        righe = cur.fetchall()
+    conn.close()
+    return righe
+
+
+def test_pezzi_aggiunti_dopo_valgono_da_quando_sono_aggiunti(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ Lo scenario segnalato: A chiede 6 pezzi, poi B ne chiede 6, poi A
+    sale a 12. Totale 18 su pacchi da 12: eccedenza 6. Prima venivano
+    tagliati i 6 di B, perché la riga di A conservava la data della sua
+    prima richiesta anche per i pezzi aggiunti dopo. Ora l'eccedenza sono
+    i 6 pezzi aggiunti da A dopo B; A non perde però il posto dei primi 6. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro, id_b = _prepara_pacchi(
+            cur, id_produttore, moderatore['id'])
+    conn.close()
+    client_a = login_moderatore
+    client_b = _login(app, 'gasista_b')
+
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 6, 0)
+    _submit_ordine(client_b, id_produttore, id_pasta, id_altro, 6, 0)
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 12, 0)
+
+    # Riepilogo personale prima della scadenza: A vede i SUOI 6 pezzi
+    # scoperti, B vede il suo ordine confermato (non il resto di tutti).
+    pagina = '/ordini/effettua/{0}'.format(id_produttore)
+    html_a = client_a.get(pagina).data.decode('utf8')
+    html_b = client_b.get(pagina).data.decode('utf8')
+    assert '6 dei tuoi pezzi non fanno ancora parte' in html_a
+    assert 'Ordine Confermato!' in html_b
+    assert 'dei tuoi pezzi' not in html_b
+
+    _taglia(app, id_produttore)
+    assert _colli(id_produttore, id_pasta, moderatore['id']) == 6
+    assert _colli(id_produttore, id_pasta, id_b) == 6
+
+    # Idempotente: un secondo passaggio (la pagina ordini lo invoca ad
+    # ogni visita) non taglia altro.
+    _taglia(app, id_produttore)
+    assert _colli(id_produttore, id_pasta, moderatore['id']) == 6
+    assert _colli(id_produttore, id_pasta, id_b) == 6
+    assert sum(colli for _, _, colli in _tranche(id_produttore)) == 12
+
+
+def test_ridurre_toglie_i_pezzi_chiesti_per_ultimi(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ A chiede 8, B chiede 6 (totale 14, eccedenza 2 di B). A scende a 4
+    e poi risale a 8: i 4 riaggiunti valgono da adesso, quindi ora
+    l'eccedenza sono 2 dei pezzi riaggiunti da A, non quelli di B. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro, id_b = _prepara_pacchi(
+            cur, id_produttore, moderatore['id'])
+    conn.close()
+    client_a = login_moderatore
+    client_b = _login(app, 'gasista_b')
+
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 8, 0)
+    _submit_ordine(client_b, id_produttore, id_pasta, id_altro, 6, 0)
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 4, 0)
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 8, 0)
+
+    id_a = moderatore['id']
+    assert _tranche(id_produttore) == [
+        (id_a, id_pasta, 4), (id_b, id_pasta, 6), (id_a, id_pasta, 4)]
+
+    _taglia(app, id_produttore)
+    assert _colli(id_produttore, id_pasta, id_a) == 6
+    assert _colli(id_produttore, id_pasta, id_b) == 6
+
+
+def test_ordini_aperti_prima_delle_tranche_usano_effettuato_il(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ Righe già presenti al deploy, senza tranche: valgono come richieste
+    alla data effettuato_il della riga. Se poi A aggiunge pezzi dal form,
+    solo quelli valgono da adesso. """
+    id_produttore = produttore_con_listino
+    id_a = moderatore['id']
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro, id_b = _prepara_pacchi(cur, id_produttore, id_a)
+        for id_utente, colli, giorni_fa in ((id_a, 6, 2), (id_b, 6, 1)):
+            cur.execute(
+                'INSERT INTO ordine_in_corso_{0}'
+                ' (id_utente, id_prodotto, colli_richiesti, effettuato_il)'
+                ' VALUES (%s, %s, %s, %s)'.format(id_produttore),
+                (id_utente, id_pasta, colli,
+                 adesso() - timedelta(days=giorni_fa)))
+    conn.close()
+
+    # A (riga di 2 giorni fa) sale da 6 a 10: i 4 nuovi pezzi sono gli
+    # ultimi arrivati, dopo i 6 di B di ieri. Totale 16, eccedenza 4.
+    _submit_ordine(login_moderatore, id_produttore, id_pasta, id_altro, 10, 0)
+
+    _taglia(app, id_produttore)
+    assert _colli(id_produttore, id_pasta, id_a) == 6
+    assert _colli(id_produttore, id_pasta, id_b) == 6
+
+
+def test_rimozione_ordine_e_chiusura_puliscono_le_tranche(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ rimuovi_singolo_ordine (rettifica) toglie le tranche di
+    quell'utente, _delete (chiusura/annullamento) tutte quelle del
+    produttore: non devono restare a falsare l'ordine successivo. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro, id_b = _prepara_pacchi(
+            cur, id_produttore, moderatore['id'])
+    conn.close()
+    client_a = login_moderatore
+    _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 6, 0)
+    _submit_ordine(_login(app, 'gasista_b'), id_produttore, id_pasta,
+                   id_altro, 6, 0)
+
+    token = get_csrf_token(
+        client_a, '/ordini/effettua/{0}'.format(id_produttore))
+    resp = client_a.post(
+        '/ordini/rettifica/{0}/rimuovi/{1}'.format(id_produttore, id_b),
+        data={'csrf_token': token})
+    assert resp.status_code == 302, resp.data
+    assert _tranche(id_produttore) == [(moderatore['id'], id_pasta, 6)]
+
+    with app.app_context():
+        _delete(id_produttore)
+    assert _tranche(id_produttore) == []

@@ -50,6 +50,7 @@ from delek.controller.support_func_ordini import (
     get_produttore,
     msg_presidio,
     rimuovi_ordini_inconclusi,
+    registra_variazione_colli,
     rimuovi_pacchi_inconclusi,
     sollecito,
 )
@@ -292,6 +293,26 @@ def effettua_ordine(id_produttore):
                             colli_richiesti = disponibili - ordini
 
                     if int(colli_richiesti) > 0:
+                        dbi.execute(
+                            """
+                            SELECT COALESCE(SUM(colli_richiesti), 0) AS colli
+                            FROM ordine_in_corso_{0}
+                            WHERE id_utente = %s AND id_prodotto = %s
+                            """.format(id_produttore),
+                            (g.user['id'], id_prodotto),
+                        )
+                        colli_prima = dbi.fetchone()['colli']
+                        # La priorità sui pacchi è per singolo pezzo: i
+                        # pezzi aggiunti ora valgono da adesso, quelli
+                        # tolti sono i chiesti per ultimi (vedi
+                        # support_func_ordini.calcola_tagli()).
+                        registra_variazione_colli(
+                            id_produttore,
+                            g.user['id'],
+                            int(id_prodotto),
+                            colli_prima,
+                            int(colli_richiesti),
+                        )
                         # UPDATE se il prodotto era già ordinato da questo
                         # utente: preserva effettuato_il, da cui dipende
                         # rimuovi_pacchi_inconclusi per stabilire chi ha
@@ -321,6 +342,14 @@ def effettua_ordine(id_produttore):
 
                 # Rimuovo solo i prodotti che l'utente non ha riconfermato
                 # in questo submit (colli_richiesti assente o a 0)
+                dbi.execute(
+                    """
+                    DELETE FROM tranche_ordini
+                    WHERE id_produttore = %s AND id_utente = %s
+                      AND id_prodotto != ALL(%s)
+                    """,
+                    (id_produttore, g.user['id'], confermati),
+                )
                 dbi.execute(
                     """
                     DELETE FROM ordine_in_corso_{0}
@@ -823,8 +852,9 @@ def rimuovi_singolo_ordine(id_produttore, id_utente):
     """Rimuove un intero ordine in fase di rettifica"""
     get_db().execute(
         """
-        DELETE FROM ordine_in_corso_{0} WHERE id_utente = %s
+        DELETE FROM ordine_in_corso_{0} WHERE id_utente = %s ;
+        DELETE FROM tranche_ordini WHERE id_produttore = %s AND id_utente = %s
         """.format(id_produttore),
-        [id_utente],
+        [id_utente, id_produttore, id_utente],
     )
     return redirect(url_for('ordini.rettifica_ordine', id_produttore=id_produttore))

@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS tranche_ordini;
 DROP TABLE IF EXISTS righe_estratto_conto;
 DROP TABLE IF EXISTS configurazione_estratto_conto;
 DROP TABLE IF EXISTS ricariche_esterne;
@@ -206,6 +207,25 @@ CREATE TABLE contenuti_editabili (
   aggiornato_da INTEGER,
   FOREIGN KEY (aggiornato_da) REFERENCES utenti (id)
 );
+
+-- Una riga per ogni aumento dei pezzi richiesti da un utente per un
+-- prodotto di un ordine in corso, con il momento della richiesta: i pacchi
+-- (n_min_colli > 1) si riempiono per ordine d'arrivo del singolo pezzo e
+-- alla scadenza l'eccedenza la perde chi ha chiesto per ultimo (vedi
+-- support_func_ordini.calcola_tagli()). Le quantità restano in
+-- ordine_in_corso_<idp>.colli_richiesti; id_prodotto senza FK perché
+-- listino_<idp> è dinamica.
+CREATE TABLE tranche_ordini (
+  id SERIAL PRIMARY KEY,
+  id_produttore INTEGER NOT NULL REFERENCES produttori (id) ON DELETE CASCADE,
+  id_utente INTEGER NOT NULL REFERENCES utenti (id),
+  id_prodotto INTEGER NOT NULL,
+  colli SMALLINT NOT NULL CHECK (colli > 0),
+  richiesto_il TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX tranche_ordini_prodotto
+  ON tranche_ordini (id_produttore, id_prodotto);
 
 -- Impostazioni di parsing del CSV dell'estratto conto (una sola banca
 -- collegata per installazione: riga singola, id fisso a 1). Modificabile in
