@@ -16,7 +16,9 @@
     <label class="select" for="select-per">
       <select name="per_id_utente" id="select-per" autocomplete="off">
         {% for utente in utenti %}
+        {% if utente.attivo %}
         <option value="{{ utente.id }}">{{ [utente.username, '(', utente.nome or '', utente.cognome or '', ')'] | join(' ') }}</option>
+        {% endif %}
         {% endfor %}
       </select>
     </label>

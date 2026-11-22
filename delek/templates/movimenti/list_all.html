@@ -33,8 +33,11 @@
               <label class="select" for="select-utente">
                 <select name="id_utente" id="select-utente" autocomplete="off">
                   <option selected>- - -</option>
-                  {% for utente in utenti %}
+                  {% for utente in utenti if utente.attivo %}
                   <option value="{{ utente.id }}">{{ [utente.nome or '', utente.cognome or '', '(', utente.username, ')'] | join(' ') }}</option>
+                  {% endfor %}
+                  {% for utente in utenti if not utente.attivo %}
+                  <option value="{{ utente.id }}" class="inattivo">(inattivo) {{ [utente.nome or '', utente.cognome or '', '(', utente.username, ')'] | join(' ') }}</option>
                   {% endfor %}
                 </select>
               </label>

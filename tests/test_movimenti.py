@@ -38,6 +38,43 @@ def test_list_movimenti_all_filtro_utente_non_richiede_importo(
     assert "non può essere vuoto".encode() not in resp.data
 
 
+def test_list_movimenti_all_utenti_inattivi_in_fondo_e_marcati(
+    login_moderatore, moderatore
+):
+    """Nel filtro utente di Cassa gli inattivi vanno mostrati (uno storico
+    di cassa deve poter essere filtrato anche per un socio uscito), ma
+    marcati e in fondo alla lista, non mescolati agli attivi."""
+    id_inattivo = _crea_utente_inattivo('inattivotest')
+
+    resp = login_moderatore.get('/movimenti/list/all')
+    assert resp.status_code == 200, resp.data
+
+    body = resp.data.decode('utf8')
+    select = body[
+        body.index('id="select-utente"') : body.index(
+            '</select>', body.index('id="select-utente"')
+        )
+    ]
+
+    assert 'class="inattivo"' in select
+    pos_attivo = select.index('value="{0}"'.format(moderatore['id']))
+    pos_inattivo = select.index('value="{0}" class="inattivo"'.format(id_inattivo))
+    assert (
+        pos_attivo < pos_inattivo
+    ), "l'utente attivo deve precedere l'inattivo nel menu a tendina"
+
+
+def test_girocontoa_esclude_utenti_inattivi(login_moderatore):
+    """Creazione movimento (giroconto): un utente inattivo non deve essere
+    selezionabile, per evitare accrediti/addebiti accidentali verso un
+    account non più in uso."""
+    id_inattivo = _crea_utente_inattivo('inattivotest2')
+
+    resp = login_moderatore.get('/movimenti/girocontoa')
+    assert resp.status_code == 200, resp.data
+    assert 'value="{0}"'.format(id_inattivo).encode() not in resp.data
+
+
 def test_versamento_in_cassa_chiude_la_dichiarazione_di_bonifico(
     login_moderatore, moderatore
 ):

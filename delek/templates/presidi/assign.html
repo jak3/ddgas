@@ -11,7 +11,7 @@
     <label class="select" for="id_utente">
       <select name="id_utente" autocomplete="off">
         <option></option>
-        {% for utente in utenti %}
+        {% for utente in utenti if utente.attivo %}
         <option value="{{ utente.id }}">{{ utente | utente }}</option>
         {% endfor %}
       </select>

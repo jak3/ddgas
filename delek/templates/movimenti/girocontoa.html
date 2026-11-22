@@ -26,7 +26,9 @@
       <select name="verso_id" id="select-verso" autocomplete="off">
         <option selected>- - -</option>
         {% for utente in utenti %}
+        {% if utente.attivo %}
         <option value="{{ utente.id }}">{{ [utente.username, '(', utente.nome or '', utente.cognome or '', ')'] | join(' ') }}</option>
+        {% endif %}
         {% endfor %}
       </select>
     </label>

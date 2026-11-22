@@ -1,3 +1,9 @@
+/* Utenti inattivi nei menu a tendina: attenuati e prefissati con
+   "(inattivo)", per distinguerli senza affidarsi al solo colore
+   (accessibilità) e per riconoscerli quando lo screen reader legge solo il
+   testo dell'opzione. */
+option.inattivo { color: #999; font-style: italic; }
+
 .background-red-gas { background-color: #aa0033; }
 .logo { max-width: 95%; }
 .color-red-gas { color: #aa0033; }

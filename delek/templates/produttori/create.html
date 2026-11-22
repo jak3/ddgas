@@ -12,7 +12,7 @@
       <label class="select" for="select-referente">
         <select name="id_utente" id="select-referente" autocomplete="off">
           <option value="None" selected> - - - </option>
-          {% for utente in utenti %}
+          {% for utente in utenti if utente.attivo %}
           <option value="{{ utente.id }}">{{ utente.username }}{{ '(' ~ utente.nome ~ utente.cognome ~ ')' if utente.nome }}</option>
           {% endfor %}
         </select>

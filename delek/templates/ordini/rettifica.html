@@ -130,10 +130,8 @@ ordine, basterà aggiungerlo nuovamente come ordine extra.</p>
       <label class="select" for="select-per">
         <select name="per_id_utente" id="select-per" autocomplete="off">
           <option></option>
-          {% for utente in utenti %}
-            {% if utente.id not in ordini %}
-            <option value="{{ utente.id }}">{{ utente|utente }}</option>
-            {% endif %}
+          {% for utente in utenti if utente.id not in ordini and utente.attivo %}
+          <option value="{{ utente.id }}">{{ utente|utente }}</option>
           {% endfor %}
         </select>
       </label>
