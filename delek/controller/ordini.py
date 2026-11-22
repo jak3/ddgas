@@ -28,7 +28,7 @@ from delek.controller.auth import (
     is_ruolo,
     is_mod_or_ref_of,
 )
-from delek.controller.db import get_db, column_names_placeholders
+from delek.controller.db import atomic, get_db, column_names_placeholders
 from delek.controller.notifiche import invia_notifica_apertura_ordine
 from delek.controller.db_wrapper import (
     get_spesa_totale_utenti,
@@ -244,58 +244,90 @@ def effettua_ordine(id_produttore):
         )
 
         if not error:
-            # Elimino tutti gli ordini precedenti dell'utente corrente
-            dbi.execute(
-                'DELETE FROM ordine_in_corso_{0} WHERE id_utente = %s'.format(
-                    id_produttore
-                ),
-                (g.user['id'],),
-            )
-
-            # Aggiungo i nuovi ordini, solo se i colli sono > 0
-            for id_prodotto, colli_richiesti, specifica in filter(
-                lambda row: int(row[1] if row[1] else 0) > 0,
-                zip(
-                    request.form.getlist('id_prodotto'),
-                    request.form.getlist('colli_richiesti'),
-                    request.form.getlist('specifica'),
-                ),
-            ):
+            with atomic():
+                # Serializza i submit dello stesso utente per questo
+                # produttore: senza, un doppio submit quasi simultaneo
+                # (doppio click, due tab) potrebbe far leggere ad
+                # entrambi rowcount==0 sull'UPDATE sotto e inserire due
+                # righe per lo stesso prodotto (nessun UNIQUE in tabella).
                 dbi.execute(
-                    'SELECT colli_disponibili FROM listino_{0} WHERE id = %s'.format(
-                        id_produttore
-                    ),
-                    (id_prodotto,),
+                    'SELECT pg_advisory_xact_lock(%s, %s)',
+                    (id_produttore, g.user['id']),
                 )
-                disponibili = dbi.fetchone()['colli_disponibili']
-                # Prima di inserire, controllo se il produttore ha un limite di
-                # disponibilità per il prodotto, ordino il massimo possibile in
-                # base alla richiesta
-                if disponibili > 0:
-                    ordini = _get_totale_ordinati(
-                        id_produttore, id_prodotto, notmine=True
-                    )
-                    if ordini + int(colli_richiesti) > disponibili:
-                        msg = ' '.join(
-                            [
-                                '(ordinati',
-                                str(disponibili - ordini),
-                                'al posto di',
-                                colli_richiesti,
-                                'per disponibilità massima raggiunta)',
-                            ]
-                        )
-                        colli_richiesti = disponibili - ordini
 
-                if int(colli_richiesti) > 0:
+                confermati = []
+                # Aggiungo/aggiorno i prodotti, solo se i colli sono > 0
+                for id_prodotto, colli_richiesti, specifica in filter(
+                    lambda row: int(row[1] if row[1] else 0) > 0,
+                    zip(
+                        request.form.getlist('id_prodotto'),
+                        request.form.getlist('colli_richiesti'),
+                        request.form.getlist('specifica'),
+                    ),
+                ):
                     dbi.execute(
-                        """
-                        INSERT INTO ordine_in_corso_{0}
-                        (id_utente, id_prodotto, colli_richiesti, specifica)
-                        VALUES
-                        (%s, %s, %s, %s)""".format(id_produttore),
-                        (g.user['id'], id_prodotto, colli_richiesti, specifica),
+                        'SELECT colli_disponibili FROM listino_{0} WHERE id = %s'.format(
+                            id_produttore
+                        ),
+                        (id_prodotto,),
                     )
+                    disponibili = dbi.fetchone()['colli_disponibili']
+                    # Prima di inserire, controllo se il produttore ha un limite di
+                    # disponibilità per il prodotto, ordino il massimo possibile in
+                    # base alla richiesta
+                    if disponibili > 0:
+                        ordini = _get_totale_ordinati(
+                            id_produttore, id_prodotto, notmine=True
+                        )
+                        if ordini + int(colli_richiesti) > disponibili:
+                            msg = ' '.join(
+                                [
+                                    '(ordinati',
+                                    str(disponibili - ordini),
+                                    'al posto di',
+                                    colli_richiesti,
+                                    'per disponibilità massima raggiunta)',
+                                ]
+                            )
+                            colli_richiesti = disponibili - ordini
+
+                    if int(colli_richiesti) > 0:
+                        # UPDATE se il prodotto era già ordinato da questo
+                        # utente: preserva effettuato_il, da cui dipende
+                        # rimuovi_pacchi_inconclusi per stabilire chi ha
+                        # richiesto un pacco per primo. Un DELETE+INSERT ad
+                        # ogni submit lo resetterebbe anche per i prodotti
+                        # non toccati in questo giro (chi risalva il form
+                        # per aggiungere un prodotto diverso perderebbe la
+                        # priorità su un pacco già richiesto in precedenza).
+                        dbi.execute(
+                            """
+                            UPDATE ordine_in_corso_{0}
+                            SET colli_richiesti = %s, specifica = %s
+                            WHERE id_utente = %s AND id_prodotto = %s
+                            """.format(id_produttore),
+                            (colli_richiesti, specifica, g.user['id'], id_prodotto),
+                        )
+                        if dbi.rowcount == 0:
+                            dbi.execute(
+                                """
+                                INSERT INTO ordine_in_corso_{0}
+                                (id_utente, id_prodotto, colli_richiesti, specifica)
+                                VALUES
+                                (%s, %s, %s, %s)""".format(id_produttore),
+                                (g.user['id'], id_prodotto, colli_richiesti, specifica),
+                            )
+                        confermati.append(int(id_prodotto))
+
+                # Rimuovo solo i prodotti che l'utente non ha riconfermato
+                # in questo submit (colli_richiesti assente o a 0)
+                dbi.execute(
+                    """
+                    DELETE FROM ordine_in_corso_{0}
+                    WHERE id_utente = %s AND id_prodotto != ALL(%s)
+                    """.format(id_produttore),
+                    (g.user['id'], confermati),
+                )
 
             msg += ' '.join(
                 [

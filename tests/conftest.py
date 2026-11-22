@@ -168,7 +168,7 @@ def produttore_con_listino():
                 id_prodotto INTEGER NOT NULL,
                 colli_richiesti SMALLINT NOT NULL,
                 specifica TEXT,
-                effettuato_il TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                effettuato_il TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (id_utente) REFERENCES utenti (id),
                 FOREIGN KEY (id_prodotto) REFERENCES listino_{0} (id))
         """.format(id_produttore))

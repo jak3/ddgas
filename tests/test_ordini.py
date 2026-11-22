@@ -7,21 +7,260 @@ produttore risultava già sotto "In Fase di Rettifica" invece che "Le Tue
 Prossime Consegne". Causa: create()/update() assegnano sempre le 19:00 al
 campo 'consegna', a prescindere dall'orario reale della consegna, e
 list_ordini() confrontava l'orario esatto (consegna < adesso()) invece
-del solo giorno di calendario. """
+del solo giorno di calendario.
+
+Più il salvataggio dell'ordine (effettua_ordine) e la sua interazione
+con l'allocazione dei pacchi (rimuovi_pacchi_inconclusi): chi risalva il
+form non deve perdere la priorità su un pacco già richiesto. """
 
 from datetime import timedelta
 from unittest.mock import patch
 
+import psycopg2
+from werkzeug.security import generate_password_hash
+
+from delek.controller.support_func_ordini import rimuovi_pacchi_inconclusi
 from delek.controller.tempo import adesso
 from tests.conftest import TEST_DB, get_csrf_token
-
-import psycopg2
 
 
 def _connect():
     conn = psycopg2.connect(dbname=TEST_DB, host='127.0.0.1')
     conn.autocommit = True
     return conn
+
+
+def _crea_utente(cur, username):
+    cur.execute(
+        "INSERT INTO utenti (username, password, email, attivo)"
+        " VALUES (%s, %s, %s, true) RETURNING id",
+        (username, generate_password_hash('pw'),
+         '{0}@test.it'.format(username)),
+    )
+    return cur.fetchone()[0]
+
+
+def _login(app, username, password='pw'):
+    client = app.test_client()
+    token = get_csrf_token(client, '/auth/login')
+    resp = client.post('/auth/login', data={
+        'username': username, 'password': password, 'csrf_token': token,
+    })
+    assert resp.status_code == 302, resp.data
+    return client
+
+
+def _dai_credito(cur, id_utente, importo):
+    cur.execute(
+        "INSERT INTO tipologie_movimenti (id, nome) VALUES (1, 'versamento')"
+        " ON CONFLICT DO NOTHING"
+    )
+    cur.execute(
+        "INSERT INTO movimenti (per_id_utente, tipologia, importo, descrizione)"
+        " VALUES (%s, 1, %s, 'credito test')",
+        (id_utente, importo),
+    )
+
+
+def _apri_ordine(cur, id_produttore, giorni=7):
+    cur.execute(
+        "INSERT INTO dettagli_ordini (id_produttore, scadenza, consegna)"
+        " VALUES (%s, %s, %s)",
+        (id_produttore, adesso() + timedelta(days=giorni),
+         adesso() + timedelta(days=giorni + 5)),
+    )
+
+
+def _listino_pasta_e_altro(cur, id_produttore):
+    """ Converte l'unico prodotto della fixture produttore_con_listino in
+    un prodotto "a pacchi" (Pasta, n_min_colli=12) e ne aggiunge un
+    secondo (Zzz Altro, n_min_colli=1). Stessa categoria ('') per
+    entrambi: get_prodotti() li ordina per descrizione_prodotto, quindi
+    sempre [Pasta, Zzz Altro] — l'ordine atteso dal form. """
+    cur.execute(
+        "UPDATE listino_{0} SET descrizione_prodotto = 'Pasta',"
+        " n_min_colli = 12, prezzo = 1.00".format(id_produttore)
+    )
+    cur.execute("SELECT id FROM listino_{0}".format(id_produttore))
+    id_pasta = cur.fetchone()[0]
+    cur.execute(
+        "INSERT INTO listino_{0}"
+        " (descrizione_prodotto, prezzo, n_min_colli) VALUES"
+        " ('Zzz Altro', 1.00, 1) RETURNING id".format(id_produttore)
+    )
+    id_altro = cur.fetchone()[0]
+    return id_pasta, id_altro
+
+
+def _submit_ordine(client, id_produttore, id_pasta, id_altro,
+                   colli_pasta, colli_altro):
+    token = get_csrf_token(
+        client, '/ordini/effettua/{0}'.format(id_produttore))
+    return client.post(
+        '/ordini/effettua/{0}'.format(id_produttore),
+        data={
+            'id_prodotto': [str(id_pasta), str(id_altro)],
+            'prezzo': ['1.00', '1.00'],
+            'colli_richiesti': [str(colli_pasta), str(colli_altro)],
+            'specifica': ['', ''],
+            'csrf_token': token,
+        },
+    )
+
+
+def _colli(id_produttore, id_prodotto, id_utente):
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT colli_richiesti FROM ordine_in_corso_{0}'
+            ' WHERE id_prodotto = %s AND id_utente = %s'.format(
+                id_produttore), (id_prodotto, id_utente))
+        row = cur.fetchone()
+    conn.close()
+    return row[0] if row else 0
+
+
+def test_pacco_priorita_preservata_dopo_risalvataggio_form(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ A ordina un prodotto a pacchi per primo, B lo ordina dopo, poi A
+    riapre il form e lo risalva toccando un prodotto diverso (Pasta
+    invariata). Deve essere B, arrivato dopo, a perdere l'eccedenza
+    quando il pacco non torna esatto — non A. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro = _listino_pasta_e_altro(cur, id_produttore)
+        _apri_ordine(cur, id_produttore)
+        _dai_credito(cur, moderatore['id'], 100)
+        id_b = _crea_utente(cur, 'gasista_b')
+        _dai_credito(cur, id_b, 100)
+    conn.close()
+
+    client_a = login_moderatore
+
+    # A, per primo: 6/12 di Pasta
+    resp = _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 6, 0)
+    assert resp.status_code == 200, resp.data
+
+    # B, dopo A: 9/12 di Pasta -> totale 15, eccedenza 3 sul pacco da 12
+    client_b = _login(app, 'gasista_b')
+    resp = _submit_ordine(client_b, id_produttore, id_pasta, id_altro, 9, 0)
+    assert resp.status_code == 200, resp.data
+
+    # A riapre il form e lo risalva: Pasta invariata (6), aggiunge Altro
+    resp = _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 6, 2)
+    assert resp.status_code == 200, resp.data
+
+    with app.app_context():
+        rimuovi_pacchi_inconclusi([{'id_produttore': id_produttore}])
+
+    assert _colli(id_produttore, id_pasta, moderatore['id']) == 6, (
+        "A ha ordinato la pasta per primo: non deve perdere l'eccedenza")
+    assert _colli(id_produttore, id_pasta, id_b) == 6, (
+        "B ha ordinato dopo A: deve perdere l'eccedenza (9 -> 6)")
+
+
+def test_submit_ripetuto_valori_identici_non_duplica_ne_cambia_timestamp(
+    login_moderatore, moderatore, produttore_con_listino
+):
+    """ Un secondo submit con gli stessi valori aggiorna la riga esistente
+    (UPDATE), non ne crea una seconda, e non tocca effettuato_il. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro = _listino_pasta_e_altro(cur, id_produttore)
+        _apri_ordine(cur, id_produttore)
+        _dai_credito(cur, moderatore['id'], 100)
+    conn.close()
+
+    client = login_moderatore
+    resp = _submit_ordine(client, id_produttore, id_pasta, id_altro, 6, 0)
+    assert resp.status_code == 200, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT id, effettuato_il FROM ordine_in_corso_{0}'
+            ' WHERE id_prodotto = %s AND id_utente = %s'.format(
+                id_produttore), (id_pasta, moderatore['id']))
+        id_riga_1, effettuato_il_1 = cur.fetchone()
+    conn.close()
+
+    resp = _submit_ordine(client, id_produttore, id_pasta, id_altro, 6, 0)
+    assert resp.status_code == 200, resp.data
+
+    conn = _connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT id, effettuato_il FROM ordine_in_corso_{0}'
+            ' WHERE id_prodotto = %s AND id_utente = %s'.format(
+                id_produttore), (id_pasta, moderatore['id']))
+        righe = cur.fetchall()
+    conn.close()
+
+    assert len(righe) == 1, "il submit ripetuto non deve duplicare la riga"
+    assert righe[0][0] == id_riga_1, "deve essere la stessa riga (UPDATE)"
+    assert righe[0][1] == effettuato_il_1, "effettuato_il non deve cambiare"
+
+
+def test_capping_colli_disponibili_e_messaggio_flash(
+    app, login_moderatore, moderatore, produttore_con_listino
+):
+    """ Se la richiesta supera colli_disponibili al netto di quanto già
+    ordinato da altri, viene accreditato solo il massimo possibile e
+    compare il messaggio "al posto di ... per disponibilità massima
+    raggiunta" — comportamento invariato rispetto a prima del fix. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro = _listino_pasta_e_altro(cur, id_produttore)
+        cur.execute(
+            'UPDATE listino_{0} SET colli_disponibili = 5 WHERE id = %s'
+            .format(id_produttore), (id_altro,))
+        _apri_ordine(cur, id_produttore)
+        _dai_credito(cur, moderatore['id'], 100)
+        id_b = _crea_utente(cur, 'gasista_b')
+        _dai_credito(cur, id_b, 100)
+    conn.close()
+
+    client_b = _login(app, 'gasista_b')
+    resp = _submit_ordine(client_b, id_produttore, id_pasta, id_altro, 0, 3)
+    assert resp.status_code == 200, resp.data
+
+    client_a = login_moderatore
+    resp = _submit_ordine(client_a, id_produttore, id_pasta, id_altro, 0, 4)
+    assert resp.status_code == 200, resp.data
+    assert 'al posto di 4 per disponibilità massima raggiunta'.encode() \
+        in resp.data
+
+    assert _colli(id_produttore, id_altro, moderatore['id']) == 2, (
+        "5 disponibili - 3 già ordinati da B = 2 residui per A")
+
+
+def test_prodotto_non_riconfermato_viene_rimosso(
+    login_moderatore, moderatore, produttore_con_listino
+):
+    """ Un prodotto rimesso a 0 colli in un submit successivo sparisce
+    dall'ordine; gli altri prodotti restano invariati. """
+    id_produttore = produttore_con_listino
+    conn = _connect()
+    with conn.cursor() as cur:
+        id_pasta, id_altro = _listino_pasta_e_altro(cur, id_produttore)
+        _apri_ordine(cur, id_produttore)
+        _dai_credito(cur, moderatore['id'], 100)
+    conn.close()
+
+    client = login_moderatore
+    resp = _submit_ordine(client, id_produttore, id_pasta, id_altro, 6, 2)
+    assert resp.status_code == 200, resp.data
+    assert _colli(id_produttore, id_pasta, moderatore['id']) == 6
+    assert _colli(id_produttore, id_altro, moderatore['id']) == 2
+
+    resp = _submit_ordine(client, id_produttore, id_pasta, id_altro, 0, 2)
+    assert resp.status_code == 200, resp.data
+    assert _colli(id_produttore, id_pasta, moderatore['id']) == 0
+    assert _colli(id_produttore, id_altro, moderatore['id']) == 2
 
 
 def test_consegna_oggi_resta_tra_le_prossime_consegne(
