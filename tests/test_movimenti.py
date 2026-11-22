@@ -1,4 +1,4 @@
-"""Test per la pagina Cassa (creazione movimenti)."""
+"""Test per la pagina Cassa (lista e creazione movimenti)."""
 
 from werkzeug.security import generate_password_hash
 
@@ -16,6 +16,26 @@ def _crea_utente_inattivo(username):
         id_utente = cur.fetchone()[0]
     conn.close()
     return id_utente
+
+
+def test_list_movimenti_all_filtro_utente_non_richiede_importo(
+    login_moderatore, moderatore
+):
+    """Regressione: il filtro "per utente" in Cassa POSTava id_utente
+    attraverso check_inputs_movimento(), pensata per validare un intero
+    form di inserimento movimento (importo/descrizione obbligatori),
+    facendo fallire il filtro con "Il campo 'importo' non può essere
+    vuoto" anche con un id utente perfettamente valido."""
+    client = login_moderatore
+
+    token = get_csrf_token(client, '/movimenti/list/all')
+    resp = client.post(
+        '/movimenti/list/all',
+        data={'id_utente': moderatore['id'], 'csrf_token': token},
+    )
+
+    assert resp.status_code == 200, resp.data
+    assert "non può essere vuoto".encode() not in resp.data
 
 
 def test_versamento_in_cassa_chiude_la_dichiarazione_di_bonifico(

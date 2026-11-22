@@ -17,10 +17,9 @@ from flask import (
 
 from psycopg2.extensions import AsIs
 
-from werkzeug.datastructures import MultiDict
-
 from delek.model.checks import (
     check_inputs_movimento,
+    check_inputs_isid,
     check_valid_date,
     check_aggiusta_ordine_chiuso,
 )
@@ -398,9 +397,10 @@ def _list_movimenti(query, id_utente=None, own_only=False):
             and 'id_utente' in request.form
             and '- - -' not in request.form['id_utente']
         ):
-            error = error or check_inputs_movimento(
-                MultiDict({'per_id_utente': request.form['id_utente']})
-            )
+            # Filtro, non inserimento movimento: valida solo che sia un ID,
+            # check_inputs_movimento pretenderebbe anche importo/descrizione
+            # non vuoti (campi del form di inserimento, qui assenti).
+            error = error or check_inputs_isid({'id': request.form['id_utente']})
             filtro += ['utenti.id = ' + request.form['id_utente']]
             id_utente = int(request.form['id_utente'])
 
