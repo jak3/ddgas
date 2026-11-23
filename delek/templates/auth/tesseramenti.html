@@ -46,8 +46,8 @@
       <li class="field">
         <span>Selezionare l'anno di cui si vuole visionare gli utenti tesserati:</span>
         <label for="id" class="select">
-          <select name="id">
-            <option></option>
+          <select name="id" id="id" required>
+            <option value=""></option>
             {% for campagna in campagne %}
             <option value="{{ campagna.id }}">{{ campagna.data_inizio | data }}</option>
             {% endfor %}

@@ -383,6 +383,19 @@ def check_inputs_quota(inputs):
     return _check(checks, inputs)
 
 
+def check_inputs_campagna(inputs):
+    """Check sulla selezione di una campagna tesseramenti (id obbligatorio)"""
+
+    if not inputs.get('id'):
+        return {
+            'error_msg': 'Selezionare una campagna tesseramenti',
+            'id': '0',
+            'input_value': '',
+        }
+
+    return _check(gen_ceid('id', 'Campagna tesseramenti non conforme'), inputs)
+
+
 def check_inputs_smemo(inputs):
     """Check username ed email per reset password"""
 

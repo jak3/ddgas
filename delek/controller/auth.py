@@ -29,6 +29,7 @@ from delek.model.checks import (
     check_inputs_utente,
     check_inputs_isid,
     check_inputs_quota,
+    check_inputs_campagna,
     check_inputs_smemo,
 )
 
@@ -859,9 +860,16 @@ def tesseramenti():
     dbi = get_db()
     utenti = None
     utenti_tesserati = []
+    campagna = None
 
     if request.method == 'POST':
-        error = check_inputs_quota(request.form)
+        # Due form distinti nella stessa pagina: "Avvia Campagna" (quota) e
+        # "Visualizza Tesserati" (id). La quota va validata solo nel primo,
+        # altrimenti la sola visualizzazione fallirebbe per quota mancante.
+        if 'quota' in request.form:
+            error = check_inputs_quota({'quota': request.form['quota']})
+        else:
+            error = check_inputs_campagna(request.form)
 
         if not error:
             if 'quota' in request.form.keys():
@@ -903,11 +911,16 @@ def tesseramenti():
                         'warning',
                     )
 
-            if 'id' in request.form.keys():
+            else:
                 dbi.execute(
                     'SELECT data_inizio FROM campagne_tesseramenti' ' WHERE id = %s',
                     [request.form['id']],
                 )
+                campagna = dbi.fetchone()
+                if campagna is None:
+                    flash('Campagna tesseramenti inesistente.', 'warning')
+
+            if campagna:
                 # importo < 0 toglie il fondo cassa (FCA) che riceve
                 # i soldi degli utenti
                 dbi.execute(
@@ -921,7 +934,7 @@ def tesseramenti():
                     importo < 0
                 ORDER BY nome, cognome
                 """,
-                    {'data': dbi.fetchone()['data_inizio']},
+                    {'data': campagna['data_inizio']},
                 )
                 utenti_tesserati = dbi.fetchall()
 

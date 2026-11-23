@@ -63,7 +63,8 @@ def _clean_db():
         cur.execute("""
             TRUNCATE utenti, ruoli, arruolati, produttori, dettagli_ordini,
                      movimenti, tipologie_movimenti, ricariche_esterne,
-                     righe_estratto_conto, configurazione_estratto_conto
+                     righe_estratto_conto, configurazione_estratto_conto,
+                     campagne_tesseramenti
             RESTART IDENTITY CASCADE
         """)
     conn.close()
