@@ -532,7 +532,9 @@ def esporta():
     """Esporta elenco dei totali in cassa"""
     content = StringIO()
     list_dict_totali = _totali_conti_utenti()
-    writer = csv.DictWriter(content, fieldnames=list_dict_totali[0].keys())
+    # Elenco vuoto: CSV vuoto invece di IndexError (Errore 500)
+    colonne = list_dict_totali[0].keys() if list_dict_totali else []
+    writer = csv.DictWriter(content, fieldnames=colonne)
     writer.writeheader()
     writer.writerows(list_dict_totali)
     mem = BytesIO()

@@ -357,10 +357,10 @@ def get_tutti_ordini():
             """
             SELECT EXISTS (
                 SELECT FROM information_schema.tables
-                WHERE table_name = 'ordine_in_corso_%s'
+                WHERE table_name = %s
             )
         """,
-            (id_produttore,),
+            ('ordine_in_corso_{0}'.format(id_produttore),),
         )
 
         tabella_esiste = db.fetchone()['exists']
@@ -466,10 +466,10 @@ def esporta_tutti_dettagli():
             """
             SELECT EXISTS (
                 SELECT FROM information_schema.tables
-                WHERE table_name = 'ordine_in_corso_%s'
+                WHERE table_name = %s
             )
         """,
-            (str(id_produttore),),
+            ('ordine_in_corso_{0}'.format(id_produttore),),
         )
 
         tabella_esiste = db.fetchone()['exists']

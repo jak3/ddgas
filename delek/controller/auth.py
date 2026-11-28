@@ -186,6 +186,13 @@ def esporta_soci():
         'SELECT data_inizio FROM campagne_tesseramenti'
         ' ORDER BY data_inizio DESC LIMIT 1'
     )
+    campagna = dbi.fetchone()
+    if campagna is None:
+        flash(
+            'Nessuna campagna tesseramenti avviata: non ci sono soci' ' da esportare.',
+            'warning',
+        )
+        return redirect(url_for('auth.list_utenti'))
     # importo < 0 serve per togliere il fondo cassa (FCA) che riceve
     # i soldi degli utenti
     query = """COPY (
@@ -197,7 +204,7 @@ def esporta_soci():
         effettuato_il < to_date('{0}', 'YYYY-MM-DD') + interval '365 days' AND
         importo < 0
     ORDER BY nome, cognome) TO STDOUT WITH CSV HEADER
-    """.format(dbi.fetchone()['data_inizio'].isoformat())
+    """.format(campagna['data_inizio'].isoformat())
 
     dbi.copy_expert(query, content)
     mem = BytesIO()

@@ -208,7 +208,9 @@ def esporta():
     """Esporta elenco degli ordini chiusi"""
     content = StringIO()
     pagamenti_ordini_chiusi = _pagamenti_ordini_chiusi()
-    writer = csv.DictWriter(content, fieldnames=pagamenti_ordini_chiusi[0].keys())
+    # Elenco vuoto: CSV vuoto invece di IndexError (Errore 500)
+    colonne = pagamenti_ordini_chiusi[0].keys() if pagamenti_ordini_chiusi else []
+    writer = csv.DictWriter(content, fieldnames=colonne)
     writer.writeheader()
     writer.writerows(pagamenti_ordini_chiusi)
     mem = BytesIO()
