@@ -44,6 +44,52 @@ main { flex:85%; }
   padding: 0.3rem 0.5rem 0.1rem;
 }
 
+/* Testi lunghi senza spazi (email, URL, nomi composti) vanno a capo invece
+   di allargare la pagina oltre lo schermo (scroll orizzontale su mobile). */
+main { overflow-wrap: break-word; }
+
+/* Elenchi di utenti (Membri, Accoglienza): una riga per utente separata da
+   una linea sottile, senza l'icona-elenco che su mobile, con
+   list-style-position:inside, faceva andare a capo il testo sotto l'icona. */
+.lista-utenti { list-style: none; margin: 0; padding: 0; }
+.lista-utenti > li {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0.25rem;
+  border-bottom: 1px solid #e9ecef;
+}
+
+/* Scheda utente (macro auth/macro/scheda_utente.html): nome in evidenza,
+   contatti sulla riga sotto, ciascuno toccabile (mailto:/tel:). */
+.scheda-utente { display: block; overflow-wrap: anywhere; }
+.scheda-utente-nome,
+.scheda-utente-contatti { display: block; }
+.scheda-utente-contatti { font-size: 0.9em; }
+.scheda-utente-contatti a { margin-right: 0.75rem; }
+
+/* Riga selezionabile di Accoglienza: l'intera riga è la <label> della
+   checkbox, così su touch basta toccare il nome per selezionarlo. */
+.riga-utente {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 44px;
+  cursor: pointer;
+  /* turretcss dà a tutte le <label> font-size:.875rem e grassetto (pensati
+     per le etichette dei campi): qui la label è la riga dell'utente. */
+  font-size: 1rem;
+  font-weight: normal;
+}
+.lista-utenti + .group { margin-top: 1rem; }
+.riga-utente input[type=checkbox] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+}
+.riga-utente-testo { flex: 1; min-width: 0; }
+.riga-utente-testo small { display: block; }
+
 /* Righe prodotto del listino (delek/templates/listini/list.html): ogni
    prodotto ha un sottoinsieme diverso di colonne opzionali (dettaglio
    quantità, pacco da, colli massimi, disponibilità, note), quindi con
@@ -141,6 +187,22 @@ main { flex:85%; }
      mobile (titoli inclusi). Specificità di '.group-space-between>ul' di
      turretcss uguale alla nostra: vince perché dichiarata dopo. */
   .group-space-between>ul { justify-content:center; }
+
+  /* Un .group-wrap-mobile annidato dentro un altro gruppo (es. i pulsanti
+     accanto al titolo in Membri) eredita il padding delle <li> del gruppo
+     esterno: lo azzeriamo per non sommare i rientri. */
+  .group ul li > .group-wrap-mobile { margin:0; }
+  .group-center.group-wrap-mobile>ul { justify-content:center; }
+
+  /* Celle allineate a destra pensate per stare accanto ad un'altra colonna
+     (es. Elenco Ruoli Utenti): impilate su mobile vanno a sinistra come il
+     resto, altrimenti risultano staccate dal testo che segue. */
+  .group ul li.text-align-right { text-align:left; }
+
+  /* Pagine di stampa (stampa/base.html: niente <main>, la <section> è
+     figlia diretta del body): con .container a padding 0 il margine
+     negativo dei .group di turretcss sporgeva di 8px oltre lo schermo. */
+  body.container > section { padding: 0 0.5rem; overflow-wrap: break-word; }
 }
 
 #btnmenu {display: none;}

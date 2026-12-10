@@ -8,7 +8,7 @@
 
 <ul style="list-style-type: '\1F464'">
 {% for utente in utenti %}
-<li id="utiu" class="{{ loop.cycle('', 'backgroud-light-50') }}">
+<li id="utiu" class="{{ loop.cycle('', 'background-light-50') }}">
   [ <b>{{ utente.codice }}</b> ] {{ utente | utente }}
 </li>
 {% else %}

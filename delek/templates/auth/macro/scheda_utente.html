@@ -1,0 +1,26 @@
+{#- Scheda compatta di un utente: nome e username sulla prima riga, contatti
+    cliccabili (email, telefono) sulla seconda. Pensata per gli elenchi di
+    utenti consultati anche da telefono (Membri, Accoglienza): un'unica
+    stringa "nome (username) · email · telefono" va a capo in punti casuali
+    e non permette di chiamare o scrivere con un tocco. -#}
+{%- macro scheda(utente, link=None) -%}
+<span class="scheda-utente">
+  <span class="scheda-utente-nome">
+    {%- set nome = [utente.nome, utente.cognome] | select | join(' ') -%}
+    {%- if link %}<a href="{{ link }}">{% endif -%}
+    <b>{{ nome or utente.username }}</b>
+    {%- if link %}</a>{% endif %}
+    {% if nome %}<span class="color-grey">({{ utente.username }})</span>{% endif %}
+  </span>
+  {%- if utente.email or utente.telefono %}
+  <span class="scheda-utente-contatti">
+    {%- if utente.email %}
+    <a href="mailto:{{ utente.email }}">{{ utente.email }}</a>
+    {%- endif %}
+    {%- if utente.telefono %}
+    <a href="tel:{{ utente.telefono | replace(' ', '') }}">{{ utente.telefono }}</a>
+    {%- endif %}
+  </span>
+  {%- endif %}
+</span>
+{%- endmacro -%}

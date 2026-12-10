@@ -19,10 +19,10 @@
   <h3>Ruoli e Permessi</h3>
   {% if ruoli_utente %}
     <p><b>Associati:</b></p>
-    <ul>
+    <ul class="list-unstyled no-padding">
       {% for ruolo in ruoli_utente %}
       <li>
-        <div class="group group-m">
+        <div class="group group-m group-wrap-mobile">
           <ul>
             <li>{{ ruolo.nome }}</li>
             <li>
@@ -61,10 +61,10 @@
 <div class="box-shadow-m padding-s">
   <h3>Referenze</h3>
   {% if referenze %}
-  <ul>
+  <ul class="list-unstyled no-padding">
     {% for referenza in referenze %}
       <li>
-        <div class="group group-m">
+        <div class="group group-m group-wrap-mobile">
           <ul>
             <li>{{ referenza.nome }}</li>
             <li>

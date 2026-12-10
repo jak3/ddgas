@@ -1,70 +1,59 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
-
-<div class="group group-m">
-  <ul>
-    <li><h2>Utenti in attesa di attivazione</h2></li>
-  </ul>
-</div>
+<h2>{% block title %}Utenti in attesa di attivazione{% endblock %}</h2>
 {% endblock %}
 
 {% block content %}
 
 <form class="padding-top-s" action="{{ url_for('auth.gestisci_nuovi') }}" method="post">{{ csrf_field() }}
 
-  <dl>
-    <dt>
-      <div class="group group-m">
-        <ul>
-          <li>Data Iscrizione</li>
-          <li>Check Attivazione</li>
-          <li>( Username ) Informazioni Utente</li>
-        </ul>
-      </div>
-    <dd>
-      <ul style="list-style-type: '\1F464'">
-        {% for nuovo in nuovi %}
-        <li class="{{ loop.cycle('', 'backgroud-light-50') }}">
-          <div class="group group-m">
-            <ul>
-              <li>{{ nuovo.data_iscrizione|data }}</li>
-              <li><input type="checkbox" name="checkbox" value="{{ nuovo.id_utente }}" /></li>
-              <li>
-                {{ nuovo | utente }}
-              </li>
-            </ul>
-          </div>
-        </li>
-        {% else %}
-        Non ci sono nuovi iscritti da attivare.
-        {% endfor %}
-      </ul>
-    </dd>
-  </dl>
+  {% if nuovi %}
+  <p>Seleziona gli utenti (tocca la riga) e scegli un'azione in fondo alla pagina.</p>
 
-{% if 'moderatore' in g.ruoli or 'accoglienza' in g.ruoli %}
-<div class="group group-m group-center">
-<ul>
-  <li>
-     <button class="button button-warning button-border" type="submit">Attiva Selezionati</button>
-  </li>
-  <li>
-    <button class="button button-warning button-border" type="submit"
-                                                        name="allin">Attiva Tutti</button>
-  </li>
-  <li>
-    <button class="button button-warning button-border" type="submit"
-                                                        name="delete">Rimuovi Selezionati</button>
-  </li>
-  <li>
-    <button class="button button-warning button-border" type="submit"
-                                                        onclick="return confirm('Sicuro di voler rimuovere tutti i nuovi utenti?');"
-                                                        name="deleteall">Rimuovi Tutti</button>
-  </li>
-</ul>
-</div>
-{% endif %}
+  <ul class="lista-utenti">
+    {% for nuovo in nuovi %}
+    <li>
+      {# Tutta la riga è l'etichetta della checkbox: un tocco ovunque la
+         seleziona, invece di dover centrare la casellina. #}
+      <label class="riga-utente">
+        <input type="checkbox" name="checkbox" value="{{ nuovo.id_utente }}" />
+        <span class="riga-utente-testo">
+          {{ scheda.scheda(nuovo) }}
+          <small class="color-grey">Iscritto il {{ nuovo.data_iscrizione|data }}</small>
+        </span>
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if 'moderatore' in g.ruoli or 'accoglienza' in g.ruoli %}
+  <div class="group group-m group-center group-wrap-mobile">
+    <ul>
+      <li>
+        <button class="button button-warning button-border" type="submit">Attiva Selezionati</button>
+      </li>
+      <li>
+        <button class="button button-warning button-border" type="submit"
+                name="allin">Attiva Tutti</button>
+      </li>
+      <li>
+        <button class="button button-warning button-border" type="submit"
+                name="delete">Rimuovi Selezionati</button>
+      </li>
+      <li>
+        <button class="button button-warning button-border" type="submit"
+                onclick="return confirm('Sicuro di voler rimuovere tutti i nuovi utenti?');"
+                name="deleteall">Rimuovi Tutti</button>
+      </li>
+    </ul>
+  </div>
+  {% endif %}
+
+  {% else %}
+  <p>Non ci sono nuovi iscritti da attivare.</p>
+  {% endif %}
 
 </form>
 

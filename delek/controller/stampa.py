@@ -294,6 +294,9 @@ def storico(id_produttore):
     except ValueError:
         error = 'Formato data non riconosciuto'
         flash(error, 'warning')
+    except IndexError:
+        # Produttore senza ordini nello storico: prima era un Errore 500
+        flash('Non ci sono ordini nello storico di questo produttore.', 'warning')
     ordini = get_storico_ordini(id_produttore, consegna)
 
     return render_template(
@@ -320,6 +323,9 @@ def storico_tiny(id_produttore):
     except ValueError:
         error = 'Formato data non riconosciuto'
         flash(error, 'warning')
+    except IndexError:
+        # Produttore senza ordini nello storico: prima era un Errore 500
+        flash('Non ci sono ordini nello storico di questo produttore.', 'warning')
     ordini = get_storico_ordini(id_produttore, consegna)
 
     return render_template(

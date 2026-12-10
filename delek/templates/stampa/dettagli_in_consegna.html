@@ -31,8 +31,8 @@
         {% for prodotto in utente.prodotti %}
         <ul>
           <li><b>{{ prodotto.quantita }} x</b> {{ prodotto.descrizione }}
-          {{ prodotto.dettaglio }}
-          <i>{{ prodotto.specifica }}</i></li>
+          {{ prodotto.dettaglio or '' }}
+          <i>{{ prodotto.specifica or '' }}</i></li>
         </ul>
         {% endfor %}
       </div>
