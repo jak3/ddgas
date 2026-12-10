@@ -1,13 +1,14 @@
 {% extends 'presidi/list.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block content %}
 Elenco utenti che non si sono ancora segnati ai presidi dell'anno in corso:
 
-<ul style="list-style-type: '\1F464'">
+<ul class="lista-utenti">
   {% for utente in utenti %}
-  <li>{{ utente | utente }}</li>
+  <li>{{ scheda.scheda(utente) }}</li>
   {% else %}
-  Non sono presenti utenti.
+  <li>Non sono presenti utenti.</li>
   {% endfor %}
 </ul>
 {% endblock %}

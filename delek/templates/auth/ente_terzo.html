@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
 <h1>{% block title %}Tessere {{ associazione.regole.tessera_ente_terzo.nome_ente }}{% endblock %}</h1>
@@ -6,13 +7,14 @@
 
 {% block content %}
 
-<ul style="list-style-type: '\1F464'">
+<ul class="lista-utenti">
 {% for utente in utenti %}
-<li id="utiu" class="{{ loop.cycle('', 'background-light-50') }}">
-  [ <b>{{ utente.codice }}</b> ] {{ utente | utente }}
+<li>
+  {{ scheda.scheda(utente) }}
+  <small>Tessera {{ associazione.regole.tessera_ente_terzo.nome_ente }} <b>{{ utente.codice }}</b></small>
 </li>
 {% else %}
-    Non sono presenti tesserati {{ associazione.regole.tessera_ente_terzo.nome_ente }}.
+<li>Non sono presenti tesserati {{ associazione.regole.tessera_ente_terzo.nome_ente }}.</li>
 {% endfor %}
 </ul>
 

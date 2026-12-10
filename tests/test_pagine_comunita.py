@@ -83,3 +83,44 @@ def test_dettagli_in_consegna_senza_none(client, produttore_con_listino):
 
     assert 'Prodotto Test' in html
     assert 'None' not in html
+
+
+def test_tesseramenti_username_contenuto_in_un_altro(client):
+    """Regressione: 'username not in utenti_tesserati|join' cercava una
+    sottostringa, quindi "mo" (non tesserato, con saldo) spariva dagli
+    utenti non tesserati se esisteva "mode" tesserato."""
+    from tests.conftest import get_csrf_token
+
+    id_mode = _crea_utente('mode', ruolo='moderatore')
+    id_mo = _crea_utente('mo')
+    conn = _connect(TEST_DB)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tipologie_movimenti (id, nome)"
+            " VALUES (1, 'versamento'), (3, 'giroconto')"
+        )
+        cur.execute(
+            "INSERT INTO campagne_tesseramenti (data_inizio, quota)"
+            " VALUES (now() - interval '10 days', 8) RETURNING id"
+        )
+        id_campagna = cur.fetchone()[0]
+        cur.execute(
+            "INSERT INTO movimenti (per_id_utente, tipologia,"
+            " importo, descrizione) VALUES"
+            " (%s, 3, -8, 'Tesseramento 2026'), (%s, 1, 20, 'V')",
+            (id_mode, id_mo),
+        )
+    conn.close()
+    _login(client, 'mode')
+
+    html = client.post(
+        '/auth/tesseramenti',
+        data={
+            'id': id_campagna,
+            'csrf_token': get_csrf_token(client, '/auth/tesseramenti'),
+        },
+    ).data.decode('utf8')
+
+    non_tesserati = html.split('class="lista-utenti non-tesserati"')[1]
+    assert '(mo)' in non_tesserati
+    assert '(mode)' not in non_tesserati

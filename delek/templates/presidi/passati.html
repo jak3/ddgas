@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
 <div class="group group-m group-space-between">
@@ -16,7 +17,7 @@
             border padding-xxs margin-xxs">
   <ul>
     <li><p>{{ presidio.giorno | data }}</p></li>
-    <li><p>{{ presidio | utente }}</p></li>
+    <li>{{ scheda.scheda(presidio) }}</li>
   </ul>
 </div>
 {% endfor %}

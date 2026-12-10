@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
 <h1>{% block title %}Campagna Tesseramenti{% endblock %}</h1>
@@ -11,11 +12,13 @@
           user.style.display = content.indexOf(filter) > -1 ? "" : "none";
         });
   }
+  // Prima '[id^=utiu]' selezionava anche gli 'utiunt': cercando tra i
+  // tesserati si filtrava pure l'elenco dei non tesserati.
   function search_tesserati(){
-    search_user('input_ut', '[id^=utiu]');
+    search_user('input_ut', '.tesserati > li');
   }
   function search_non_tesserati(){
-    search_user('input_unt', '[id^=utiunt]');
+    search_user('input_unt', '.non-tesserati > li');
   }
 </script>
 {% endblock %}
@@ -83,13 +86,11 @@
   </ul>
 </div>
 
-<ul style="list-style-type: '\1F464'">
+<ul class="lista-utenti tesserati">
   {% for utente in utenti_tesserati %}
-  <li id="utiu">
-    {{ utente | utente }}
-  </li>
+  <li>{{ scheda.scheda(utente) }}</li>
   {% else %}
-  Non sono presenti utenti tesserati.
+  <li>Non sono presenti utenti tesserati.</li>
   {% endfor %}
 </ul>
 
@@ -102,15 +103,20 @@
   </ul>
 </div>
 
-<ul style="list-style-type: '\1F464'">
-  {% for utente in utenti %}
-  {% if utente.username not in utenti_tesserati|join and utente.saldo != 0 and utente.username != 'FCA'%}
-  <li id="utiunt">
-    {{ utente|utente }} · Saldo <b>{{ utente.saldo }}</b> &euro;
+{# Confronto sugli username esatti: prima '|join' concatenava tutti i
+   record e 'in' cercava una sottostringa ("mo" risultava tesserato se
+   esisteva "mode"). #}
+{% set username_tesserati = utenti_tesserati | map(attribute='username') | list %}
+<ul class="lista-utenti non-tesserati">
+  {% for utente in utenti
+       if utente.username not in username_tesserati and utente.saldo != 0
+          and utente.username != 'FCA' %}
+  <li>
+    {{ scheda.scheda(utente) }}
+    <small>Saldo <b>{{ utente.saldo }}</b> &euro;</small>
   </li>
-  {% endif %}
   {% else %}
-  Non sono presenti utenti non tesserati che hanno saldo.
+  <li>Non sono presenti utenti non tesserati che hanno saldo.</li>
   {% endfor %}
 </ul>
 

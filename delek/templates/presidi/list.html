@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
 <div class="group group-m group-space-between">
@@ -33,8 +34,7 @@
           <li><p>{{ presidio.giorno | data }}</p></li>
           {% if presidio.username %}
           <li>
-            <p>{{ presidio | utente }}
-            </p>
+            {{ scheda.scheda(presidio) }}
           </li>
           <li>
             {% if g.user.username == presidio.username or 'presidi' in g.ruoli or 'moderatore' in g.ruoli %}

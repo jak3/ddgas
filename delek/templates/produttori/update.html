@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% import 'auth/macro/scheda_utente.html' as scheda %}
 
 {% block header %}
   <h1>{% block title %}{{ produttore.nome }}{% endblock %}</h1>
@@ -8,12 +9,12 @@
 <div class="box-shadow-m padding-s">
   <h3>Referenze</h3>
   {% if referenti %}
-  <ul>
+  <ul class="list-unstyled no-padding">
     {% for referente in referenti %}
       <li>
-        <div class="group group-m">
+        <div class="group group-m group-wrap-mobile">
           <ul>
-            <li>{{ referente | utente }}</li>
+            <li>{{ scheda.scheda(referente) }}</li>
             <li>
               <form method="post" style="display: inline"
                     action="{{ url_for('produttori.remove_referente', id_produttore=produttore.id, id_utente=referente.id_utente) }}"
