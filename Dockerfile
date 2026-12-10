@@ -1,7 +1,7 @@
 # Immagine per lo sviluppo/test locale (docker-compose.yml). Non pensata
 # per la produzione: installa anche le dipendenze di test e gira con
 # `flask run --debug` (reload automatico, nessun worker gunicorn).
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 
